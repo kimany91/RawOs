@@ -36,7 +36,7 @@ Les réglages sortent du carré de RawOs et ont quatre onglets, qu'on change en 
 
 ## RawWheel
 
-Une roue carrée de huit cases : haut, bas, gauche, droite et les diagonales. Garder le doigt 0,23 s sur un vide de l'accueil (l'espace entre deux apps suffit), glisser vers une case, lâcher : l'app s'ouvre tout de suite, sans animation d'ouverture. Revenir au centre annule.
+Une roue carrée de huit cases : haut, bas, gauche, droite et les diagonales. Garder le doigt 0,18 s sur un vide de l'accueil (l'espace entre deux apps suffit ; sur le nom d'une app, 0,3 s), glisser vers une case, lâcher : l'app s'ouvre tout de suite, sans animation d'ouverture. Revenir au centre annule.
 
 - **Cases** : réglages > **Accueil** > **Cases de la roue**. Toucher une case pour choisir son app, appui long pour la vider. Lâcher sur une case vide demande aussi quoi y mettre.
 - **Suggestions** : les trois du bas, marquées d'un point, suivent les apps les plus utilisées et les dernières ouvertes depuis RawOs. La plus probable est tout en bas. Un interrupteur les remplace par trois cases au choix.

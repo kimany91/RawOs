@@ -305,7 +305,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
 
     private fun button(canvas: Canvas, g: Glyph, x: Float, y: Float, size: Float, color: Int, strong: Boolean = false, reach: Float = dp(22f), act: () -> Unit) {
         if (strong) { ink.color = Skin.accent; val q = size * 1.05f; canvas.drawRoundRect(x - q, y - q, x + q, y + q, dp(4f), dp(4f), ink); glyph(canvas, g, x, y, size, Skin.on(Skin.accent)) } else glyph(canvas, g, x, y, size, color)
-        if (!sample) zone(x - reach, y - dp(24f), x + reach, y + dp(24f)) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); act(); invalidate() }
+        if (!sample) zone(x - reach, y - dp(24f), x + reach, y + dp(24f)) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); act(); invalidate(); if (Music.controller == null) for (ms in longArrayOf(750, 1750)) postDelayed({ if (awake) tick() }, ms) }
     }
 
     private fun bar(canvas: Canvas, x: Float, y: Float, w: Float, at: Long, long: Long) {

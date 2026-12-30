@@ -123,6 +123,51 @@ class WidgetTest : OnPhone() {
         with(Spot(1, Kind.MESSAGES, 0, 0, 0), Spot(2, Kind.DATE, 0, 0, 3)); assertEquals(listOf(Kind.DATE), home.widgets.map { it.spot.kind })
     }
 
+    /** Spotify's site only learns of what the phone does a moment later. */
+    @Test fun `play and pause never jump back`() {
+        Ears.pretend(false)
+        fun now() = SystemClock.elapsedRealtime()
+        // What the phone does, and since when; the site says what was true [late] ago
+        val real = ArrayList<Triple<Long, Boolean, String>>(); var late = 2500L; var none = false
+        real += Triple(now() - 84_000L, true, "Un")
+        Spotify.web = Web { url, _, form ->
+            if (form != null) Web.Reply(200, """{"access_token":"t","expires_in":3600,"scope":"user-read-playback-state"}""")
+            else if ("/me/player?" !in url) Web.Reply(404, "") else if (none) Web.Reply(204, "") else synchronized(real) {
+                val t = now() - late
+                val (_, on, song) = real.last { it.first <= t }
+                val at = real.withIndex().sumOf { (i, r) -> if (r.third == song && r.second && r.first <= t) minOf(t, real.getOrNull(i + 1)?.first ?: t) - r.first else 0L }
+                Web.Reply(200, """{"is_playing":$on,"progress_ms":$at,"device":{"name":"x"},"item":{"name":"$song","uri":"spotify:track:$song","duration_ms":200000}}""")
+            }
+        }
+        activity.getSharedPreferences(Spotify.FILE, 0).edit().putString("client", "x").putString("refresh", "r").putString("scope", "user-read-playback-state").commit()
+        with(Spot(1, Kind.MUSIC, 0, 0, 0, 4, 2))
+        val end = System.nanoTime() + 20_000_000_000L
+        while (Music.track == null && System.nanoTime() < end) { Thread.sleep(5); run(100) }
+        val w = home.widgets.single() as MusicWidget
+        // On the button itself, in the middle under the bar
+        fun tap(dx: Float) { val at = IntArray(2); w.getLocationInWindow(at); val wide = w.width / dp; val side = minOf(w.height / dp - 82, wide * 0.36f, 150f); val y = at[1] / dp + side + 54; val x = (at[0] + w.width / 2) / dp + dx; val d = now(); touch(MotionEvent.ACTION_DOWN, x, y, d); run(32); touch(MotionEvent.ACTION_UP, x, y, d); run(32) }
+        fun holds(what: String, ms: Int, ok: () -> Boolean) { for (t in 0..ms step 100) { assertTrue("$what after $t ms", ok()); Thread.sleep(3); run(100) } }
+        fun does(on: Boolean, song: String = "Un") = synchronized(real) { real += Triple(now(), on, song); Unit }
+        assertTrue(Music.playing)
+        shot("music_play")
+        tap(0f); does(false); holds("paused", 12_000) { !Music.playing }
+        val at = Music.position()
+        tap(0f); does(true); holds("playing", 12_000) { Music.playing && Music.position() >= at - 50 }
+        // Quickly, several times
+        tap(0f); does(false); run(300); tap(0f); does(true); run(300); tap(0f); does(false); holds("paused again", 9000) { !Music.playing }
+        // What the phone was asked for: the same whatever it was doing
+        val keys = shadowOf(activity.getSystemService(android.media.AudioManager::class.java)).dispatchedMediaKeyEvents.filter { it.action == android.view.KeyEvent.ACTION_DOWN }.map { it.keyCode }
+        val play = android.view.KeyEvent.KEYCODE_MEDIA_PLAY; val pause = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+        assertEquals(listOf(pause, play, pause, play, pause), keys)
+        // The next one: from its start, and never the old one's time again
+        tap(52f); does(true, "Deux"); holds("next", 6000) { Music.position() < 9000 }; assertEquals("Deux", Music.track!!.title); assertTrue(Music.playing)
+        // Spotify forgets what is paused for long: it can still be played from here
+        tap(0f); does(false, "Deux"); run(8000); none = true; holds("kept", 9000) { !Music.playing && Music.track?.title == "Deux" }; Music.soon(0); holds("kept", 3000) { Music.track?.title == "Deux" }
+        // Refused by the phone: the truth comes back
+        none = false; tap(0f); assertTrue(Music.playing); run(9000); Thread.sleep(50); run(3000); assertFalse(Music.playing)
+        Spotify(activity).forget()
+    }
+
     @Test fun `a widget comes from the shop, grows, moves and goes`() {
         val y = home.height / dp - 5; var down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, 3f, y, down); run(700); touch(MotionEvent.ACTION_UP, 3f, y, down); settle()

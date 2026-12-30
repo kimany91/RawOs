@@ -136,6 +136,9 @@ object Music {
         onChange()
     }
 
+    /** How long to believe a button rather than the site. */
+    private const val PATIENCE = 8000L
+
     // ---- Without the notifications --------------------------------------------------------
 
     private var last = 0L
@@ -161,22 +164,49 @@ object Music {
         return true
     }
 
+    // Spotify's site learns late of what the phone does. What was just asked for here is shown
+    // meanwhile, and only a later answer that agrees, or a few seconds, puts an end to it.
+    private var pressed = 0L
+    private var wish: Boolean? = null
+    private var skipped: String? = null
+
+    private fun show(on: Boolean, at: Long) {
+        state = PlaybackState.Builder().setState(if (on) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, at, 1f, SystemClock.elapsedRealtime()).build()
+    }
+
     /** The answer. Null when there was none: what was known stays. */
     fun heard(n: Spotify.Now?, next: List<Next>?) {
         busy = false; failed = n == null
         if (n == null || controller != null) return
+        // Asked before the button was touched: it cannot know
+        if (pressed > 0 && last <= pressed) return
+        // When it was asked counts, not when it came: it can be long on the way
+        val fresh = pressed > 0 && last - pressed < PATIENCE
+        // A song left paused is forgotten there, not here
+        if (n.track == null) { if (track == null) queue = emptyList() else if (!fresh) show(false, position()); onChange(); return }
+        // Still the song that was left, or its old time
+        if (skipped != null) {
+            if (fresh && n.track.id == skipped && n.at > SystemClock.elapsedRealtime() - pressed + 2000) { soon(1000); return }
+            skipped = null
+        }
+        val on = if (wish == null || n.playing == wish || !fresh) { wish = null; n.playing } else { soon(1000); wish!! }
+        // A second of difference is only the way it took: no need to jump
+        val same = track?.id == n.track.id && state != null
+        val mine = position()
+        val at = if (same && (wish != null || on == playing && kotlin.math.abs(n.at - mine) < 3000 || !on && fresh)) mine else n.at
         track = n.track
-        state = if (n.track == null) null else PlaybackState.Builder().setState(if (n.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, n.at, 1f, SystemClock.elapsedRealtime()).build()
+        show(on, at)
         device = n.device
-        if (next != null) queue = next else if (n.track == null) queue = emptyList()
+        if (next != null) queue = next
         onChange()
     }
 
     /** As the buttons of a headset would. */
     private fun key(c: Context, code: Int) {
         val a = c.getSystemService(android.media.AudioManager::class.java)
-        for (e in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) a.dispatchMediaKeyEvent(android.view.KeyEvent(e, code))
-        soon(900, 3000)
+        for (e in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) { val t = SystemClock.uptimeMillis(); a.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, e, code, 0)) }
+        pressed = SystemClock.elapsedRealtime()
+        soon.clear(); soon(700, 1700, 3500)
     }
 
     private fun read(m: MediaMetadata, pkg: String): Track {
@@ -197,12 +227,15 @@ object Music {
     }
     fun toggle(c: Context) {
         controller?.transportControls?.run { if (playing) pause() else play(); return }
-        key(c, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        // Shown at once, checked right after
-        if (state != null) state = PlaybackState.Builder().setState(if (playing) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, position(), 1f, SystemClock.elapsedRealtime()).build()
+        // Not "the other one": whatever the phone was doing, it ends up as the button says
+        val on = !playing
+        key(c, if (on) android.view.KeyEvent.KEYCODE_MEDIA_PLAY else android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        wish = on
+        if (state != null) show(on, position())
     }
-    fun next(c: Context) { controller?.transportControls?.run { skipToNext(); return }; key(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT) }
-    fun back(c: Context) { controller?.transportControls?.run { skipToPrevious(); return }; key(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+    fun next(c: Context) { controller?.transportControls?.run { skipToNext(); return }; skip(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT) }
+    fun back(c: Context) { controller?.transportControls?.run { skipToPrevious(); return }; skip(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+    private fun skip(c: Context, code: Int) { key(c, code); wish = null; skipped = track?.id; if (state != null) show(playing, 0) }
     fun seek(ms: Long) { controller?.transportControls?.seekTo(ms) }
     fun jump(q: MediaSession.QueueItem) { controller?.transportControls?.skipToQueueItem(q.queueId) }
 
@@ -220,7 +253,7 @@ object Music {
     }
 
     /** For tests and for the shop. */
-    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); device = ""; last = 0; soon.clear(); busy = false; failed = false; sounds = false; onChange() }
+    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); device = ""; last = 0; pressed = 0; wish = null; skipped = null; soon.clear(); busy = false; failed = false; sounds = false; onChange() }
 
     fun small(b: ByteArray, side: Int): Bitmap? = BitmapFactory.Options().run {
         inJustDecodeBounds = true; BitmapFactory.decodeByteArray(b, 0, b.size, this)

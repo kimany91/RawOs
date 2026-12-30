@@ -88,7 +88,7 @@ class RawWheel(c: Context) : View(c) {
     fun edit() = appear(true, width / 2f, height * 0.5f)
 
     private fun appear(edit: Boolean, x: Float, y: Float) {
-        ending?.cancel()
+        ending?.cancel(); removeCallbacks(gone)
         editing = edit; isOpen = true; isClickable = edit
         selected = -1; went = false; flown = -1; flight = 0f
         val half = cell * 1.5f + gap + context.dp(12f)

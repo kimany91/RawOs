@@ -40,7 +40,7 @@ class RawWheelTest : OnPhone() {
     @Test fun `it opens fast and says what it is`() {
         Prefs(activity).opened = Habits("").apply { used(key(20), 1); used(key(21), 1) }.save(); launch()
         val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, x, y, down); run(230 + 32); assertTrue(wheel.isOpen); shot("wheel_open_1"); assertTrue("around the finger", wheel.place().bottom in ((y - 60) * dp).toInt()..((y + 20) * dp).toInt()); run(48); shot("wheel_open_2"); run(300); real("wheel_idle")
+        touch(MotionEvent.ACTION_DOWN, x, y, down); run(180 + 32); assertTrue(wheel.isOpen); shot("wheel_open_1"); assertTrue("around the finger", wheel.place().bottom in ((y - 60) * dp).toInt()..((y + 20) * dp).toInt()); run(48); shot("wheel_open_2"); run(300); real("wheel_idle")
         touch(MotionEvent.ACTION_MOVE, x + 4, y + 60, down); run(300); shot("wheel_down"); assertEquals(4, wheel.selected)
         // Back to the middle: nothing happens
         touch(MotionEvent.ACTION_MOVE, x, y, down); run(100); assertEquals(-1, wheel.selected)
@@ -79,6 +79,42 @@ class RawWheelTest : OnPhone() {
         @Suppress("DEPRECATION") activity.onBackPressed(); settle(); assertFalse(wheel.isOpen)
         // The search is itself again
         activity.openSearch(); settle(); started.clear(); find(search)!!.performClick(); settle(); assertEquals(1, started.size)
+    }
+
+    @Test fun `a thumb that is not quite still opens it all the same`() {
+        Prefs(activity).slots = (10..17).map(::key); Prefs(activity).guess = false
+        val first = visible().first()
+        for ((dx, dy) in listOf(12f to 0f, -14f to 3f, 0f to 14f, 2f to -13f, 0f to 20f)) {
+            val down = SystemClock.uptimeMillis()
+            touch(MotionEvent.ACTION_DOWN, x, y, down)
+            for (i in 1..5) { run(16); touch(MotionEvent.ACTION_MOVE, x + dx * i / 5, y + dy * i / 5, down) }
+            run(130); assertTrue("$dx $dy", wheel.isOpen)
+            touch(MotionEvent.ACTION_MOVE, x, y, down); run(50); touch(MotionEvent.ACTION_UP, x, y, down); settle(); bubble.close(); settle()
+        }
+        // Already on its way when it opens
+        started.clear()
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, x, y, down); run(100); touch(MotionEvent.ACTION_MOVE, x + 20, y, down); run(120); assertEquals(2, wheel.selected)
+        touch(MotionEvent.ACTION_UP, x + 20, y, down); assertEquals(listOf("app.n12"), started); run(3000)
+        assertEquals(first, visible().first())
+        // A real swipe still turns the page
+        swipe(x, y, x - 120, y, ms = 150); settle(); assertFalse(wheel.isOpen); assertNotEquals(first, visible().first())
+    }
+
+    @Test fun `held, a name is an empty spot`() {
+        Prefs(activity).slots = (10..17).map(::key); Prefs(activity).guess = false
+        val t = tiles().first { it.isShown && !it.docked && it.app!!.key !in (10..17).map(::key) }
+        val p = IntArray(2).also(t::getLocationInWindow); val nx = (p[0] + t.width / 2) / dp; val ny = (p[1] + t.size) / dp + 12
+        var down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, nx, ny, down); run(320); assertTrue(wheel.isOpen); run(400); assertFalse(bubble.isOpen)
+        for (i in 1..4) { touch(MotionEvent.ACTION_MOVE, nx, ny + 12f * i, down); run(16) }
+        assertEquals(4, wheel.selected); touch(MotionEvent.ACTION_UP, nx, ny + 48, down); assertEquals(listOf("app.n14"), started); run(3000)
+        // Without moving at all: the menu
+        down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, nx, ny, down); run(600); touch(MotionEvent.ACTION_UP, nx, ny, down); settle()
+        assertFalse(wheel.isOpen); assertTrue(bubble.isOpen); bubble.close(); settle()
+        // Only touched, it opens its app; and the icon itself keeps its own menu
+        started.clear(); down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, nx, ny, down); run(90); touch(MotionEvent.ACTION_UP, nx, ny, down); run(3000); assertEquals(1, started.size)
+        down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, nx, ny - 40, down); run(700); assertFalse(wheel.isOpen); assertTrue(bubble.isOpen); touch(MotionEvent.ACTION_UP, nx, ny - 40, down); settle()
     }
 
     @Test fun `off, the menu comes as before and swipes are not disturbed`() {

@@ -110,6 +110,10 @@ class HomeView(c: Context) : ViewGroup(c) {
     private var downX = 0f
     private var downY = 0f
     private var velocity: VelocityTracker? = null
+    /** The finger is on an empty spot and the wheel about to open: a thumb never stays quite still. */
+    private var resting = false
+    /** The finger is on the name of this one: touched it opens, held it is an empty spot. */
+    private var named: TileView? = null
     /** The wheel does not wait as long as a menu would. */
     var quick = false
     private var held: FrameView? = null
@@ -118,7 +122,16 @@ class HomeView(c: Context) : ViewGroup(c) {
     private var grabX = 0f
     private var grabY = 0f
     private val holdEmpty = Runnable {
-        if (listener?.wheel(downX, downY) == true) { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); mode = Mode.WHEEL; return@Runnable }
+        if (listener?.wheel(downX, downY) == true) {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            mode = Mode.WHEEL; resting = false
+            named?.let { it.cancelLongPress(); it.isPressed = false }
+            // It may be on its way already
+            listener?.steer(lastX, lastY)
+            return@Runnable
+        }
+        resting = false
+
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         listener?.desk(downX, downY)
     }
@@ -542,21 +555,29 @@ class HomeView(c: Context) : ViewGroup(c) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { val busy = editing != null; begin(e); if (busy) return true }
             MotionEvent.ACTION_MOVE -> { decide(e); return mode != Mode.NONE }
-            MotionEvent.ACTION_UP -> if (held != null) {
+            MotionEvent.ACTION_UP -> if (mode == Mode.WHEEL) {
+                mode = Mode.NONE; listener?.steer(e.x, e.y); listener?.drop(true)
+                return true
+            } else if (held != null) {
                 // Long press without moving: the menu stays, and a widget shows how to resize it
                 val w = held as? WidgetView
                 endDrag()
                 w?.let(::edit)
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> endDrag()
+            MotionEvent.ACTION_CANCEL -> { if (mode == Mode.WHEEL) { mode = Mode.NONE; listener?.drop(false) }; endDrag() }
         }
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) removeCallbacks(holdEmpty)
         return false
     }
 
     private fun begin(e: MotionEvent) {
         downX = e.x; downY = e.y; lastX = e.x; lastY = e.y
         mode = Mode.NONE
+        resting = false
+        removeCallbacks(holdEmpty)
+        named = if (!quick || editing != null) null else tiles.values.firstOrNull { it.isShown && !it.docked && e.x >= it.x && e.x < it.x + it.width && e.y > it.y + size + context.dp(3f) && e.y < it.y + it.height }
+        if (named != null) postDelayed(holdEmpty, 300)
         val w = editing ?: return
         side = grip(e.x, e.y)
         if (side >= 0) { mode = Mode.SIZE; stretched = w; (w.tag as? ValueAnimator)?.cancel(); sheer = floatArrayOf(w.gx, w.gy, w.gx + w.gw, w.gy + w.gh); startWidget(w); performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
@@ -582,25 +603,26 @@ class HomeView(c: Context) : ViewGroup(c) {
             if (abs(dx) > slop || abs(dy) > slop) { mode = Mode.DRAG; held!!.bringToFront(); (held as? WidgetView)?.let { it.lifted = true; startWidget(it); edit(null) }; listener?.menuAway() }
             return
         }
-        if (abs(dx) > slop && abs(dx) > abs(dy)) {
+        val far = if (resting) context.dp(24f) else slop.toFloat()
+        if (abs(dx) > far && abs(dx) > abs(dy)) {
             downX = e.x
             // On the left of the first page burn the torches
             if (dx > 0 && page == 0 && !ticking) { mode = Mode.TASK; downX = e.rawX } else { mode = Mode.PAGE; grab(e.x) }
-        } else if (-dy > slop && -dy > abs(dx)) {
+        } else if (-dy > far && -dy > abs(dx)) {
             mode = Mode.SEARCH
             downY = e.y
-        } else if (dy > slop) {
-            removeCallbacks(holdEmpty)
+        } else if (dy > far) {
+            removeCallbacks(holdEmpty); resting = false
             return
         }
-        if (mode != Mode.NONE) removeCallbacks(holdEmpty)
+        if (mode != Mode.NONE) { removeCallbacks(holdEmpty); resting = false }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         // onIntercept already tracked the first DOWN
         if (e.actionMasked != MotionEvent.ACTION_DOWN) track(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null) postDelayed(holdEmpty, if (quick) 230L else ViewConfiguration.getLongPressTimeout().toLong())
+            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null) { removeCallbacks(holdEmpty); resting = quick; postDelayed(holdEmpty, if (quick) 180L else ViewConfiguration.getLongPressTimeout().toLong()) }
             MotionEvent.ACTION_MOVE -> {
                 decide(e)
                 when (mode) {
@@ -614,7 +636,7 @@ class HomeView(c: Context) : ViewGroup(c) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(holdEmpty)
+                removeCallbacks(holdEmpty); resting = false
                 velocity?.computeCurrentVelocity(1000)
                 val vx = velocity?.xVelocity ?: 0f
                 val vy = velocity?.yVelocity ?: 0f

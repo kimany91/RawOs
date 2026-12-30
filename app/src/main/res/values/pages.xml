@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- action | name | section | other words -->
+    <string-array name="pages">
+        <item>WIFI_SETTINGS|Wi-Fi|Connections|wifi network internet</item>
+        <item>BLUETOOTH_SETTINGS|Bluetooth|Connections|headphones speaker watch pair</item>
+        <item>AIRPLANE_MODE_SETTINGS|Airplane mode|Connections|flight offline</item>
+        <item>DATA_USAGE_SETTINGS|Data usage|Connections|mobile data 4g 5g plan</item>
+        <item>DATA_ROAMING_SETTINGS|Mobile networks|Connections|roaming 4g 5g abroad</item>
+        <item>NETWORK_OPERATOR_SETTINGS|Network operators|Connections|sim carrier</item>
+        <item>MANAGE_ALL_SIM_PROFILES_SETTINGS|SIM manager|Connections|esim sim card number</item>
+        <item>TETHER_SETTINGS|Hotspot and tethering|Connections|share internet wifi</item>
+        <item>NFC_SETTINGS|NFC and payment|Connections|contactless pay card</item>
+        <item>NFC_PAYMENT_SETTINGS|Contactless payments|Connections|nfc bank card wallet</item>
+        <item>VPN_SETTINGS|VPN|Connections|private network</item>
+        <item>CAST_SETTINGS|Cast screen|Connected devices|smart view tv mirror</item>
+        <item>ACTION_PRINT_SETTINGS|Printing|Connected devices|printer</item>
+        <item>intent.SET_WALLPAPER|Wallpaper|Wallpaper and style|background picture color</item>
+        <item>DISPLAY_SETTINGS|Display|Display|screen brightness hz refresh resolution</item>
+        <item>DISPLAY_SETTINGS|Brightness|Display|screen light adaptive</item>
+        <item>DISPLAY_SETTINGS|Screen timeout|Display|sleep turn off</item>
+        <item>DARK_THEME_SETTINGS|Dark mode|Display|night black theme</item>
+        <item>NIGHT_DISPLAY_SETTINGS|Eye comfort|Display|blue light night filter</item>
+        <item>TEXT_READING_SETTINGS|Font size and style|Display|text zoom large</item>
+        <item>AUTO_ROTATE_SETTINGS|Auto-rotate|Display|landscape portrait screen</item>
+        <item>DREAM_SETTINGS|Screen saver|Display|dream charging</item>
+        <item>LOCK_SCREEN_SETTINGS|Lock screen|Lock screen and AOD|aod always on clock</item>
+        <item>SOUND_SETTINGS|Sound and vibration|Sound and vibration|volume ringtone mute silent</item>
+        <item>SOUND_SETTINGS|Ringtone|Sound and vibration|call sound</item>
+        <item>panel.action.VOLUME|Volume|Sound and vibration|media call notification</item>
+        <item>ZEN_MODE_SETTINGS|Do not disturb|Modes and routines|silent night focus dnd</item>
+        <item>NOTIFICATION_SETTINGS|Notifications|Notifications|alerts badge</item>
+        <item>ALL_APPS_NOTIFICATION_SETTINGS|App notifications|Notifications|alerts block</item>
+        <item>NOTIFICATION_HISTORY|Notification history|Notifications|old deleted</item>
+        <item>ACTION_NOTIFICATION_LISTENER_SETTINGS|Notification access|Notifications|read</item>
+        <item>intent.POWER_USAGE_SUMMARY|Battery|Battery|charge usage percent</item>
+        <item>BATTERY_SAVER_SETTINGS|Power saving|Battery|battery saver</item>
+        <item>IGNORE_BATTERY_OPTIMIZATION_SETTINGS|Battery optimization|Battery|background app</item>
+        <item>INTERNAL_STORAGE_SETTINGS|Storage|Device care|memory space gb clean</item>
+        <item>SECURITY_SETTINGS|Security|Security and privacy|pin password pattern lock</item>
+        <item>FINGERPRINT_SETTINGS|Fingerprints|Security and privacy|finger biometrics unlock</item>
+        <item>FACE_SETTINGS|Face recognition|Security and privacy|face biometrics unlock</item>
+        <item>PRIVACY_SETTINGS|Privacy|Security and privacy|permissions camera microphone</item>
+        <item>LOCATION_SOURCE_SETTINGS|Location|Location|gps</item>
+        <item>SAFETY_CENTER|Safety center|Security and privacy|protection</item>
+        <item>MANAGE_ALL_APPLICATIONS_SETTINGS|Apps|Apps|manage uninstall remove</item>
+        <item>MANAGE_DEFAULT_APPS_SETTINGS|Default apps|Apps|browser phone sms choose</item>
+        <item>HOME_SETTINGS|Default home app|Apps|launcher rawos</item>
+        <item>MANAGE_UNKNOWN_APP_SOURCES|Install unknown apps|Special access|apk source</item>
+        <item>action.MANAGE_OVERLAY_PERMISSION|Appear on top|Special access|overlay draw over</item>
+        <item>USAGE_ACCESS_SETTINGS|Usage data access|Special access|time</item>
+        <item>MANAGE_ALL_FILES_ACCESS_PERMISSION|All files access|Special access|storage</item>
+        <item>action.MANAGE_WRITE_SETTINGS|Change system settings|Special access|permission</item>
+        <item>REQUEST_SCHEDULE_EXACT_ALARM|Alarms and reminders|Special access|wake</item>
+        <item>PICTURE_IN_PICTURE_SETTINGS|Picture-in-picture|Special access|pip video window</item>
+        <item>ACCESSIBILITY_SETTINGS|Accessibility|Accessibility|vision hearing talkback magnify</item>
+        <item>CAPTIONING_SETTINGS|Captions|Accessibility|subtitles video text</item>
+        <item>LOCALE_SETTINGS|Languages|General management|language english french</item>
+        <item>APP_LOCALE_SETTINGS|App languages|General management|language app</item>
+        <item>INPUT_METHOD_SETTINGS|Keyboard and input|General management|typing correction gboard</item>
+        <item>HARD_KEYBOARD_SETTINGS|Physical keyboard|General management|bluetooth usb</item>
+        <item>VOICE_INPUT_SETTINGS|Voice assistant|General management|bixby google gemini</item>
+        <item>DATE_SETTINGS|Date and time|General management|clock time zone 24</item>
+        <item>SYNC_SETTINGS|Accounts|Accounts and backup|google samsung sync email</item>
+        <item>ADD_ACCOUNT_SETTINGS|Add account|Accounts and backup|google samsung email sign in</item>
+        <item>USER_SETTINGS|Users|Accounts and backup|guest profile</item>
+        <item>SYSTEM_UPDATE_SETTINGS|Software update|Software update|android one ui version download</item>
+        <item>DEVICE_INFO_SETTINGS|About phone|About|model imei serial version android</item>
+        <item>APPLICATION_DEVELOPMENT_SETTINGS|Developer options|System|debugging usb animation</item>
+        <item>SETTINGS|Settings|Settings|options system</item>
+    </string-array>
+</resources>

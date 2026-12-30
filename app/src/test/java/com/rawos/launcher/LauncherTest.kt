@@ -46,156 +46,47 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.time.Duration
 
-/** Drives the real activity with real touch events. Frames are written to build/shots. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "fr-w392dp-h850dp-420dpi")
-class LauncherTest {
-    private val names = listOf(
-        "Téléphone", "Messages", "Chrome", "Appareil photo", "Agenda", "Calculatrice", "Contacts", "Fichiers", "Gmail",
-        "Horloge", "Instagram", "Maps", "Météo", "Musique", "Netflix", "Notes", "Photos", "Play Store", "Réglages",
-        "Spotify", "TikTok", "Traduction", "Twitch", "WhatsApp", "YouTube", "Banque", "Discord", "Drive", "Forza", "Jeux",
-        "Lampe", "Livres", "Radio", "SNCF", "Santé", "Shazam", "Snapchat", "Steam", "Uber", "Vélo", "Wallet", "Zelda",
-    )
-    private val started = ArrayList<String>()
-    private lateinit var gyro: Sensor
-    private lateinit var activity: MainActivity
-    private lateinit var root: ViewGroup
-    private val home get() = root.getChildAt(0) as HomeView
-    private val search get() = root.getChildAt(1) as SearchPanel
-    private val sheet get() = root.getChildAt(2) as Sheet
-    private val boot get() = root.getChildAt(3) as BootView
-
-    @Before fun setUp() {
-        // Real 60 Hz frames instead of animations that finish instantly
-        ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        val c = RuntimeEnvironment.getApplication()
-        val launcher = c.getSystemService(LauncherApps::class.java)
-        // Records what the system is asked to start
-        val service = Class.forName("android.content.pm.ILauncherApps")
-        ReflectionHelpers.setField(launcher, "mService", Proxy.newProxyInstance(service.classLoader, arrayOf(service)) { _, m, args ->
-            if (m.name == "startActivityAsUser") started += args.filterIsInstance<ComponentName>().first().packageName
-            if (m.returnType == Boolean::class.javaPrimitiveType) false else null
-        })
-        Prefs(c).dock = (0..3).map { "app.n$it/.Main#0" }
-        c.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 76).putExtra(BatteryManager.EXTRA_SCALE, 100))
-        names.forEachIndexed { i, n -> shadowOf(launcher).addActivity(Process.myUserHandle(), fakeApp(c, i, n)) }
-        gyro = ShadowSensor.newInstance(Sensor.TYPE_GYROSCOPE)
-        shadowOf(c.getSystemService(SensorManager::class.java)).addSensor(gyro)
-        val control = Robolectric.buildActivity(MainActivity::class.java).setup()
-        activity = control.get()
-        activity.onWindowFocusChanged(true)
-        root = (activity.findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0) as ViewGroup
-        settle()
-    }
-
-    private fun fakeApp(c: Context, i: Int, name: String): LauncherActivityInfo {
-        val info = ActivityInfo().apply {
-            packageName = "app.n$i"; this.name = "app.n$i.Main"; nonLocalizedLabel = name; icon = 1
-            applicationInfo = ApplicationInfo().apply { packageName = "app.n$i"; flags = 0 }
-        }
-        return FakeInfo(c, info, icon(c, i, name)).build()
-    }
-
-    /** LauncherActivityInfo has no public constructor. */
-    private class FakeInfo(val c: Context, val info: ActivityInfo, val icon: Drawable) {
-        fun build(): LauncherActivityInfo {
-            shadowOf(c.packageManager).addOrUpdateActivity(info)
-            shadowOf(c.packageManager).addDrawableResolution(info.packageName, info.icon, icon)
-            val internal = ReflectionHelpers.callConstructor(
-                Class.forName("android.content.pm.LauncherActivityInfoInternal"),
-                ClassParameter.from(ActivityInfo::class.java, info),
-                ClassParameter.from(Class.forName("android.content.pm.IncrementalStatesInfo"), null),
-                ClassParameter.from(android.os.UserHandle::class.java, Process.myUserHandle()),
-            )
-            return ReflectionHelpers.callConstructor(
-                LauncherActivityInfo::class.java,
-                ClassParameter.from(Context::class.java, c),
-                ClassParameter.from(Class.forName("android.content.pm.LauncherActivityInfoInternal"), internal),
-            )
-        }
-    }
-
-    private fun icon(c: Context, i: Int, name: String): Drawable {
-        val n = 324
-        val bg = if (i % 4 == 0) Color.WHITE else Color.HSVToColor(floatArrayOf(i * 47f % 360, 0.8f, 0.75f))
-        val ink = if (i % 4 == 0) Color.HSVToColor(floatArrayOf(i * 47f % 360, 0.9f, 0.6f)) else Color.WHITE
-        val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeWidth = 16f; textAlign = Paint.Align.CENTER; textSize = 96f; isFakeBoldText = true }
-        val m = n / 2f
-        when (i % 6) {
-            0 -> { cv.drawCircle(m, m, 58f, p); p.color = bg; cv.drawCircle(m, m, 28f, p) }
-            1 -> { cv.drawRoundRect(m - 58, m - 42, m + 58, m + 34, 22f, 22f, p); cv.drawRect(m - 30, m + 20, m - 6, m + 56, p) }
-            2 -> cv.drawPath(android.graphics.Path().apply { moveTo(m - 36, m - 54); lineTo(m + 58, m); lineTo(m - 36, m + 54); close() }, p)
-            3 -> { p.style = Paint.Style.STROKE; cv.drawRoundRect(m - 52, m - 52, m + 52, m + 52, 26f, 26f, p); cv.drawCircle(m, m, 24f, p) }
-            4 -> for (k in 0..2) cv.drawRect(m - 50 + k * 38, m + 50 - (k + 1) * 32, m - 26 + k * 38, m + 50, p)
-            else -> cv.drawText(name.take(1), m, m + 34, p)
-        }
-        // One legacy icon out of seven, as on a real phone
-        return if (i % 7 == 6) BitmapDrawable(c.resources, b.also { cv.drawColor(bg, android.graphics.PorterDuff.Mode.DST_OVER) })
-        else if (i % 6 == 3) AdaptiveIconDrawable(ColorDrawable(bg), BitmapDrawable(c.resources, b), BitmapDrawable(c.resources, b))
-        else AdaptiveIconDrawable(ColorDrawable(bg), BitmapDrawable(c.resources, b))
-    }
-
-    /** Frame by frame: one big jump can skip over delayed callbacks such as a long press. */
-    private fun run(ms: Long) {
-        var left = ms
-        while (left > 0) {
-            val step = minOf(left, 16)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(step))
-            left -= step
-        }
-    }
-
-    /** Lets the icon thread and the animations finish. */
-    private fun settle() {
-        repeat(10) { run(60) }
-        val end = System.nanoTime() + 5_000_000_000L
-        while ((tiles().isEmpty() || tiles().any { it.app?.icon == null }) && System.nanoTime() < end) { Thread.sleep(5); run(1) }
-        run(64) // one layout pass for the tiles that just arrived
-    }
-
-    private fun touch(action: Int, x: Float, y: Float, down: Long) {
-        val d = activity.resources.displayMetrics.density
-        MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * d, y * d, 0).run { root.dispatchTouchEvent(this); recycle() }
-    }
-
-    private fun swipe(x0: Float, y0: Float, x1: Float, y1: Float, hold: Boolean = false, ms: Long = 160, mid: () -> Unit = {}) {
-        val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, x0, y0, down)
-        if (hold) run(700)
-        for (i in 1..10) { run(ms / 10); touch(MotionEvent.ACTION_MOVE, lerp(x0, x1, i / 10f), lerp(y0, y1, i / 10f), down) }
-        mid()
-        touch(MotionEvent.ACTION_UP, x1, y1, down)
-    }
-
-    private fun shot(name: String) {
-        val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        Canvas(b).apply { drawColor(Color.BLACK); root.draw(this) }
-        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    private fun tiles(v: ViewGroup = home) = (0 until v.childCount).map(v::getChildAt).filterIsInstance<TileView>()
-    /** Names on the current page, in reading order. */
-    private fun visible() = tiles().filter { it.visibility == View.VISIBLE && !it.docked }
-        .sortedWith(compareBy({ it.translationY }, { it.translationX })).map { it.app!!.label }
-    private fun tile(name: String) = tiles().first { it.app!!.label == name }
-    private fun center(v: View) = activity.resources.displayMetrics.density.let { (v.translationX + v.width / 2) / it to (v.translationY + v.width / 2) / it }
-
-    @Test fun `swiping turns the page with a stretch and comes to rest`() {
+class LauncherTest : OnPhone() {
+    @Test fun `tiles stay hooked on screen while pulled, then turn the page when released`() {
         shot("home")
         val first = visible()
-        swipe(340f, 600f, 120f, 600f) { shot("turn_drag") }
-        run(100); shot("turn_mid")
+        val still = edges()
+        swipe(320f, 600f, 215f, 600f, ms = 400) {
+            shot("turn_drag")
+            assertEquals("no other page before release", first, visible())
+            edges().zip(still).forEach { (now, was) ->
+                assertEquals("hooked side does not move", was.second, now.second, 0.6f)
+                assertTrue("stretched towards the finger", now.first < was.first - 10)
+                assertTrue("never leaves the screen", now.first >= 0f)
+            }
+        }
+        for (i in 1..5) { run(48); shot("fly_$i") }
         settle(); shot("page2")
-        assertTrue(visible().isNotEmpty())
-        assertTrue(visible().none { it in first })
+        assertTrue(visible().isNotEmpty() && visible().none { it in first })
         swipe(60f, 600f, 340f, 600f); settle()
         assertEquals(first, visible())
-        swipe(60f, 600f, 340f, 600f) { shot("overscroll") }; settle()
-        assertEquals(first, visible())
+        assertEquals(still, edges())
+    }
+
+    @Test fun `short or impossible pulls come back`() {
+        val first = visible()
+        val still = edges()
+        swipe(300f, 600f, 265f, 600f, ms = 900); settle()
+        assertEquals(first, visible()); assertEquals(still, edges())
+        swipe(60f, 600f, 340f, 600f) {
+            shot("overscroll")
+            assertTrue(edges().all { it.second <= home.width })
+        }
+        settle()
+        assertEquals(first, visible()); assertEquals(still, edges())
+    }
+
+    @Test fun `quick swipes in a row each turn a page`() {
+        val first = visible()
+        swipe(320f, 600f, 200f, 600f, ms = 100); run(120)
+        swipe(200f, 600f, 320f, 600f, ms = 100); run(120)
+        swipe(320f, 600f, 200f, 600f, ms = 100); settle()
+        assertTrue("$first then ${visible()}", visible().isNotEmpty() && visible().none { it in first })
     }
 
     @Test fun `swiping up opens search, typing filters, back closes`() {
@@ -233,6 +124,48 @@ class LauncherTest {
         assertEquals(first, visible())
     }
 
+    @Test fun `first home screen is short and the user picks the rest`() {
+        Prefs(activity).placed = null
+        launch()
+        val fresh = tiles().filter { !it.docked }
+        assertTrue("${fresh.size}", fresh.size < 10)
+    }
+
+    @Test fun `picking apps adds and removes them from home only`() {
+        activity.settings(); settle()
+        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
+        (1 until panel.childCount).map(panel::getChildAt).first { ((it as ViewGroup).getChildAt(0) as android.widget.TextView).text == "Apps de l’accueil" }.performClick()
+        settle()
+        assertTrue(search.isOpen)
+        fun inList(v: View): TileView? = (v as? TileView)?.takeIf { it.app?.label == "Banque" } ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { inList(g.getChildAt(it)) } }
+        assertTrue(inList(search)!!.marked)
+        inList(search)!!.performClick(); settle(); shot("pick")
+        assertFalse(inList(search)!!.marked)
+        assertTrue(tiles().none { it.app!!.label == "Banque" })
+        inList(search)!!.performClick(); settle()
+        assertTrue(tiles().any { it.app!!.label == "Banque" })
+        assertTrue(started.isEmpty())
+        @Suppress("DEPRECATION") activity.onBackPressed(); settle()
+        assertFalse(search.isOpen)
+    }
+
+    @Test fun `carrying an app past the last page makes a new one`() {
+        val app = "Agenda"
+        val (x, y) = center(tile(app))
+        val before = Prefs(activity).placed!!.count { it == "|" }
+        swipe(320f, 600f, 200f, 600f); settle()
+        val moved = visible().first()
+        val (x1, y1) = center(tile(moved))
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, x1, y1, down); run(700)
+        for (i in 1..10) { run(16); touch(MotionEvent.ACTION_MOVE, lerp(x1, 386f, i / 10f), y1, down) }
+        run(1100)
+        touch(MotionEvent.ACTION_MOVE, x, y, down); run(32)
+        touch(MotionEvent.ACTION_UP, x, y, down); settle()
+        assertEquals(listOf(moved), visible())
+        assertTrue(Prefs(activity).placed!!.count { it == "|" } > before)
+    }
+
     @Test fun `small pull does not open search`() {
         swipe(200f, 700f, 200f, 665f, ms = 600); settle()
         assertFalse(search.isOpen)
@@ -260,7 +193,7 @@ class LauncherTest {
         swipe(x0, y0, x1, y1, hold = true) { shot("drag") }
         settle()
         assertEquals(a, visible()[2])
-        assertEquals(tile(a).app!!.key, Prefs(activity).home!![2])
+        assertEquals(tile(a).app!!.key, Prefs(activity).placed!![2])
     }
 
     @Test fun `long press shows the menu and removing hides the app from home only`() {

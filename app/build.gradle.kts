@@ -11,8 +11,8 @@ android {
         applicationId = "com.rawos.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     // Sideload key, committed on purpose so every build can update the previous one.
@@ -48,6 +48,7 @@ android {
             it.systemProperty("robolectric.dependency.repo.id", "central-mirror")
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.maxHeapSize = "2g"
+            it.maxParallelForks = 2
         }
     }
 }

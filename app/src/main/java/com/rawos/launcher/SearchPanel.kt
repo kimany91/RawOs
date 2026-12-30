@@ -10,6 +10,7 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -27,7 +28,7 @@ import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Full screen search that follows the finger up from the bottom edge. */
+/** Full screen search that follows the finger up from the bottom edge: all apps, then everything as soon as you type. */
 class SearchPanel(c: Context) : LinearLayout(c) {
     var onOpen: (App, View) -> Unit = { _, _ -> }
     var onMenu: (App) -> Unit = {}
@@ -36,6 +37,20 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     /** 0 = hidden, 1 = fully open. */
     var onProgress: (Float) -> Unit = {}
     var isOpen = false; private set
+    lateinit var finder: Finder
+    val results = Results(c).apply {
+        visibility = GONE
+        onOpen = { a, v -> this@SearchPanel.onOpen(a, v) }
+        onMenu = { this@SearchPanel.onMenu(it) }
+        logo = { s -> this@SearchPanel.logo(s) }
+    }
+    /** The app whose icon stands for a source. */
+    var logo: (Section) -> App? = { null }
+    private var sections = emptyList<Section>()
+
+    /** While choosing what goes on the home screen: tells whether an app is there. */
+    private var picked: ((App) -> Boolean)? = null
+    var onPick: (App) -> Unit = {}
 
     private val title = TextView(c)
     private val count = TextView(c)
@@ -84,8 +99,13 @@ class SearchPanel(c: Context) : LinearLayout(c) {
                 override fun afterTextChanged(s: Editable?) = refresh()
             })
             setOnEditorActionListener { _, _, _ ->
-                val first = shown.firstOrNull()
-                if (query().isNotEmpty()) if (first != null) onOpen(first, this) else onWeb(query())
+                val app = shown.firstOrNull()
+                val hit = sections.firstOrNull()?.hits?.firstOrNull()
+                if (query().isNotEmpty() && picked == null) when {
+                    app != null -> onOpen(app, this)
+                    hit != null -> { keyboard(false); hit.go() }
+                    else -> onWeb(query())
+                }
                 true
             }
         }
@@ -110,13 +130,14 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         }
         empty.apply { setText(R.string.nothing); typeface = Skin.dots; textSize = 52f; gravity = Gravity.CENTER; visibility = GONE }
         body.addView(grid, FrameLayout.LayoutParams(-1, -1))
+        results.setOnScrollChangeListener { _, _, y, _, old -> if (y > old && results.isPressed.not() && dragging) keyboard(false) }
+        body.addView(results, FrameLayout.LayoutParams(-1, -1))
         body.addView(empty, FrameLayout.LayoutParams(-1, -1))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        outside.visibility = GONE
         outside.addView(web, LayoutParams(0, c.dp(48), 1f).apply { marginEnd = c.dp(14) })
         outside.addView(store, LayoutParams(0, c.dp(48), 1f))
-        addView(outside, LayoutParams(-1, -2).apply { setMargins(m, 0, m, c.dp(12)) })
+        results.footer = outside
         applySkin()
     }
 
@@ -127,6 +148,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         empty.setTextColor(Skin.dim)
         for (b in listOf(web, store)) b.setTextColor(Skin.fg)
         adapter.notifyDataSetChanged()
+        if (query().isNotEmpty()) present()
         invalidate()
     }
 
@@ -135,6 +157,9 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         val side = margin - gap / 2
         grid.setPadding(side, context.dp(18), side, context.dp(18))
         grid.numColumns = columns
+        results.tile = size
+        results.columns = columns
+        results.setPadding(context.dp(26), context.dp(18), context.dp(26), context.dp(18))
         adapter.notifyDataSetChanged()
     }
 
@@ -142,25 +167,54 @@ class SearchPanel(c: Context) : LinearLayout(c) {
 
     fun iconReady(app: App) {
         for (i in 0 until grid.childCount) (grid.getChildAt(i) as TileView).let { if (it.app === app) it.invalidate() }
+        results.iconReady(app)
     }
 
     private fun query() = input.text.toString().trim()
 
     private fun refresh() {
-        shown = Search.filter(all, query()) { it.search }
+        val chosen = picked
         val typed = query().isNotEmpty()
-        count.text = "%03d".format(shown.size)
-        empty.visibility = if (typed && shown.isEmpty()) VISIBLE else GONE
-        outside.visibility = if (typed) VISIBLE else GONE
+        shown = if (chosen != null) Search.filter(all, query()) { it.search }
+        else Search.apps(all, query(), { it.search }, { it.kind }, { it.component.packageName })
+        val everything = typed && chosen == null
+        grid.visibility = if (everything) GONE else VISIBLE
+        results.visibility = if (everything) VISIBLE else GONE
+        count.text = "%03d".format(if (chosen == null) shown.size else all.count(chosen))
+        empty.visibility = GONE
         adapter.notifyDataSetChanged()
         grid.setSelection(0)
+        if (!everything) { sections = emptyList(); if (::finder.isInitialized) finder.find("", all) { _, _ -> }; return }
+        // Until the answer comes, keep what still matches
+        val q = Search.normalize(query())
+        val old = sections.filter { it.kind != Section.Kind.CALC }
+            .map { s -> Section(s.kind, s.title, s.hits.filter { Search.rank(Search.normalize(it.title), q) in 0..4 }, s.home) }.filter { it.hits.isNotEmpty() }
+        sections = old
+        present()
+        finder.find(query(), all) { found, done ->
+            // Files take longer than the rest
+            sections = if (done) found else found + old.filter { it.kind >= Section.Kind.FILES }
+            present()
+            empty.visibility = if (done && shown.isEmpty() && found.isEmpty() && finder.missing().isEmpty()) VISIBLE else GONE
+        }
+    }
+
+    private fun present() {
+        count.text = "%03d".format(shown.size + sections.sumOf { it.hits.size })
+        results.show(query(), shown, sections, finder.missing())
+    }
+
+    /** Access to a source has changed. */
+    fun sourcesChanged() {
+        finder.prepare()
+        if (isOpen && query().isNotEmpty()) refresh()
     }
 
     // ---- Motion ---------------------------------------------------------------------------
 
     fun drag(distance: Float) {
         motion?.cancel()
-        if (visibility != VISIBLE) { input.text.clear(); visibility = VISIBLE }
+        if (visibility != VISIBLE) { input.text.clear(); visibility = VISIBLE; finder.prepare() }
         // Moves a little faster than the finger: half a screen is enough
         shift(max(0f, span() - distance * 1.6f))
     }
@@ -170,11 +224,20 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         if (velocity < -fling || (velocity < fling && distance > span() * 0.11f)) open() else close()
     }
 
+    /** Opens the full list to tick the apps of the home screen. */
+    fun pick(isPlaced: (App) -> Boolean) {
+        picked = isPlaced
+        title.setText(R.string.cd_home)
+        title.text = title.text.toString().uppercase()
+        refresh()
+        open()
+    }
+
     fun open() {
-        if (visibility != VISIBLE) { input.text.clear(); visibility = VISIBLE; shift(span()) }
+        if (visibility != VISIBLE) { input.text.clear(); visibility = VISIBLE; shift(span()); finder.prepare() }
         isOpen = true
         motion?.cancel()
-        motion = animate(translationY, 0f, 260, ::shift) { input.requestFocus(); keyboard(true) }
+        motion = animate(translationY, 0f, 260, ::shift) { if (picked == null) { input.requestFocus(); keyboard(true) } }
     }
 
     fun close(animated: Boolean = true) {
@@ -183,7 +246,11 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         if (visibility != VISIBLE) return
         keyboard(false)
         input.clearFocus()
-        fun done() { shift(span()); visibility = GONE }
+        fun done() {
+            shift(span())
+            visibility = GONE
+            if (picked != null) { picked = null; title.setText(R.string.search); refresh() }
+        }
         if (animated) motion = animate(translationY, span(), 220, ::shift, ::done) else done()
     }
 
@@ -217,12 +284,15 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     private var tracker: VelocityTracker? = null
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
 
+    private var dragging = false
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        dragging = e.actionMasked == MotionEvent.ACTION_MOVE
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
-                if (dy > slop && dy > abs(e.x - downX) && (downY < grid.top + box.bottom || !grid.canScrollVertically(-1))) {
+                if (dy > slop && dy > abs(e.x - downX) && (downY < grid.top + box.bottom || !(if (results.visibility == VISIBLE) results else grid).canScrollVertically(-1))) {
                     downY = e.rawY
                     return true
                 }
@@ -286,9 +356,19 @@ class SearchPanel(c: Context) : LinearLayout(c) {
             val a = shown[i]
             v.size = tile
             if (v.app !== a) v.app = a
-            v.highlighted = i == 0 && query().isNotEmpty()
+            val chosen = picked
+            v.highlighted = i == 0 && query().isNotEmpty() && chosen == null
+            v.marked = chosen?.invoke(a) == true
+            v.alpha = if (chosen == null || v.marked) 1f else 0.45f
             v.layoutParams = AbsListView.LayoutParams(-1, tile + TileView.labelHeight(context).toInt())
-            v.setOnClickListener { onOpen(a, v) }
+            v.setOnClickListener {
+                if (picked == null) onOpen(a, v) else {
+                    onPick(a)
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    this@SearchPanel.count.text = "%03d".format(all.count(picked!!))
+                    notifyDataSetChanged()
+                }
+            }
             v.setOnLongClickListener { onMenu(a); true }
             v.invalidate()
             return v

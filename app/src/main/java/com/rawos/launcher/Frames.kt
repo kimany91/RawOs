@@ -27,6 +27,7 @@ abstract class FrameView(c: Context) : View(c) {
     var gy = 0f
     var span = 1
     var col = 0
+    var page = 0
     var docked = false
 
     /** The frame at rest. While the content is drawn, the canvas itself is stretched. */
@@ -46,10 +47,14 @@ abstract class FrameView(c: Context) : View(c) {
         invalidate()
     }
 
+    fun drawnLeft() = translationX + (width - frameWidth()) / 2 - left
+    fun drawnRight() = translationX + (width + frameWidth()) / 2 + right
+
     protected abstract fun frameWidth(): Int
     protected abstract fun frameHeight(): Int
     protected open fun fillColor() = Skin.tile
     protected abstract fun drawContent(canvas: Canvas)
+    protected open fun accent() = lifted
     protected open fun drawLabel(canvas: Canvas, center: Float) {}
 
     override fun onDraw(canvas: Canvas) {
@@ -67,7 +72,7 @@ abstract class FrameView(c: Context) : View(c) {
         canvas.translate(-x, 0f)
         drawContent(canvas)
         canvas.restoreToCount(save)
-        plate.outline(canvas, lifted)
+        plate.outline(canvas, accent())
         drawLabel(canvas, frame.centerX() + (right - left) / 2)
     }
 
@@ -83,6 +88,15 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
         set(v) { field = v; contentDescription = v?.label; ellipsized = null; invalidate() }
     var highlighted = false
         set(v) { field = v; invalidate() }
+
+    /** Chosen for the home screen, while picking. */
+    var marked = false
+        set(v) { field = v; invalidate() }
+
+    /** Letters of the name to highlight. */
+    var marks = emptyList<IntRange>()
+
+    override fun accent() = lifted || marked || (highlighted && app?.icon?.mask == false)
 
     private var ellipsized: String? = null
     private val icon = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -119,7 +133,14 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
         val label = ellipsized
             ?: TextUtils.ellipsize(a.label, text, width - context.dp(8f), TextUtils.TruncateAt.END).toString().also { ellipsized = it }
         text.color = if (highlighted) Skin.fg else Skin.dim
-        canvas.drawText(label, center, size + context.dp(17f), text)
+        val y = size + context.dp(17f)
+        canvas.drawText(label, center, y, text)
+        if (marks.isEmpty()) return
+        val x = center - text.measureText(label) / 2
+        text.color = Skin.mark
+        text.textAlign = Paint.Align.LEFT
+        for (r in marks) if (r.last < label.length) canvas.drawText(label, r.first, r.last + 1, x + text.measureText(label, 0, r.first), y, text)
+        text.textAlign = Paint.Align.CENTER
     }
 
     companion object {

@@ -10,6 +10,7 @@
     <string name="menu_add">Ajouter à l’accueil</string>
     <string name="set_default">Launcher par défaut</string>
     <string name="choose">CHOISIR</string>
+    <string name="set_apps">Apps de l’accueil</string>
     <string name="set_theme">Thème</string>
     <string name="dark">SOMBRE</string>
     <string name="light">CLAIR</string>
@@ -32,4 +33,29 @@
     <string name="cd_battery">Batterie, %1$d pour cent</string>
     <string name="cd_open_search">Ouvrir la recherche</string>
     <string name="cd_home">Accueil</string>
+    <string name="s_settings">Paramètres</string>
+    <string name="s_contacts">Contacts</string>
+    <string name="s_calls">Téléphone</string>
+    <string name="s_agenda">Agenda</string>
+    <string name="s_files">Fichiers</string>
+    <string name="s_gallery">Galerie</string>
+    <string name="s_links">Raccourcis</string>
+    <string name="s_calc">Résultat</string>
+    <string name="s_sources">Chercher aussi dans</string>
+    <string name="src_contacts">Contacts</string>
+    <string name="src_calls">Historique d’appels</string>
+    <string name="src_agenda">Agenda</string>
+    <string name="src_files">Fichiers et photos</string>
+    <string name="src_all">Tout</string>
+    <string name="src_hint">Reste sur ton téléphone</string>
+    <string name="src_ok">Sources de recherche</string>
+    <string name="allow">AUTORISER</string>
+    <string name="call">Appeler</string>
+    <string name="write">Message</string>
+    <string name="copy">Toucher pour copier</string>
+    <string name="copied">Copié</string>
+    <string name="folder">Dossier</string>
+    <string name="own">Réglages RawOs</string>
+    <string name="own_words">launcher theme icones couleur mono animation son accueil</string>
+    <string name="expand">Afficher plus</string>
 </resources>

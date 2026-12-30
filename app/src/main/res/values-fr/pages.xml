@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- action | name | section | other words -->
+    <string-array name="pages">
+        <item>WIFI_SETTINGS|Wi-Fi|Connexions|wifi reseau internet box mot de passe</item>
+        <item>BLUETOOTH_SETTINGS|Bluetooth|Connexions|ecouteurs casque enceinte montre appairer</item>
+        <item>AIRPLANE_MODE_SETTINGS|Mode avion|Connexions|hors ligne vol</item>
+        <item>DATA_USAGE_SETTINGS|Utilisation des données|Connexions|data 4g 5g internet mobile forfait</item>
+        <item>DATA_ROAMING_SETTINGS|Réseaux mobiles|Connexions|itinerance roaming 4g 5g etranger</item>
+        <item>NETWORK_OPERATOR_SETTINGS|Opérateurs réseau|Connexions|sim operateur</item>
+        <item>MANAGE_ALL_SIM_PROFILES_SETTINGS|Gestionnaire de SIM|Connexions|esim sim carte numero</item>
+        <item>TETHER_SETTINGS|Point d’accès mobile et modem|Connexions|partage de connexion hotspot wifi</item>
+        <item>NFC_SETTINGS|NFC et paiement|Connexions|sans contact paiement carte</item>
+        <item>NFC_PAYMENT_SETTINGS|Paiement sans contact|Connexions|nfc carte bancaire wallet</item>
+        <item>VPN_SETTINGS|VPN|Connexions|reseau prive</item>
+        <item>CAST_SETTINGS|Diffuser l’écran|Appareils connectés|smart view cast tv television partage recopie</item>
+        <item>ACTION_PRINT_SETTINGS|Impression|Appareils connectés|imprimante imprimer</item>
+        <item>intent.SET_WALLPAPER|Fond d’écran|Fond d’écran et style|image arriere plan style couleur verrouillage</item>
+        <item>DISPLAY_SETTINGS|Affichage|Affichage|ecran luminosite hz fluidite resolution</item>
+        <item>DISPLAY_SETTINGS|Luminosité|Affichage|ecran lumiere adaptative</item>
+        <item>DISPLAY_SETTINGS|Mise en veille de l’écran|Affichage|delai extinction eteindre verrouillage auto</item>
+        <item>DARK_THEME_SETTINGS|Mode sombre|Affichage|nuit noir theme dark</item>
+        <item>NIGHT_DISPLAY_SETTINGS|Confort des yeux|Affichage|lumiere bleue nuit filtre</item>
+        <item>TEXT_READING_SETTINGS|Taille et style de police|Affichage|texte gros caractere zoom</item>
+        <item>AUTO_ROTATE_SETTINGS|Rotation automatique|Affichage|paysage portrait tourner ecran</item>
+        <item>DREAM_SETTINGS|Économiseur d’écran|Affichage|veille charge</item>
+        <item>LOCK_SCREEN_SETTINGS|Écran de verrouillage|Verrouillage et AOD|aod always on horloge verrou</item>
+        <item>SOUND_SETTINGS|Sons et vibration|Sons et vibration|volume son sonnerie bruit muet silencieux</item>
+        <item>SOUND_SETTINGS|Sonnerie|Sons et vibration|appel musique son</item>
+        <item>panel.action.VOLUME|Volume|Sons et vibration|son media appel notification</item>
+        <item>ZEN_MODE_SETTINGS|Ne pas déranger|Modes et routines|silencieux nuit concentration</item>
+        <item>NOTIFICATION_SETTINGS|Notifications|Notifications|alertes pastille badge</item>
+        <item>ALL_APPS_NOTIFICATION_SETTINGS|Notifications des applications|Notifications|alertes bloquer app</item>
+        <item>NOTIFICATION_HISTORY|Historique des notifications|Notifications|anciennes supprimees</item>
+        <item>ACTION_NOTIFICATION_LISTENER_SETTINGS|Accès aux notifications|Notifications|lire</item>
+        <item>intent.POWER_USAGE_SUMMARY|Batterie|Batterie|autonomie charge consommation pourcentage</item>
+        <item>BATTERY_SAVER_SETTINGS|Économie d’énergie|Batterie|batterie mode economie</item>
+        <item>IGNORE_BATTERY_OPTIMIZATION_SETTINGS|Optimisation de la batterie|Batterie|arriere plan app</item>
+        <item>INTERNAL_STORAGE_SETTINGS|Stockage|Entretien de l’appareil|memoire espace place go vider nettoyer</item>
+        <item>SECURITY_SETTINGS|Sécurité|Sécurité et confidentialité|code verrouillage mot de passe pin schema</item>
+        <item>FINGERPRINT_SETTINGS|Empreintes digitales|Sécurité et confidentialité|doigt biometrie deverrouillage</item>
+        <item>FACE_SETTINGS|Reconnaissance faciale|Sécurité et confidentialité|visage biometrie deverrouillage</item>
+        <item>PRIVACY_SETTINGS|Confidentialité|Sécurité et confidentialité|vie privee autorisations camera micro</item>
+        <item>LOCATION_SOURCE_SETTINGS|Position|Position|gps localisation</item>
+        <item>SAFETY_CENTER|Centre de sécurité|Sécurité et confidentialité|protection</item>
+        <item>MANAGE_ALL_APPLICATIONS_SETTINGS|Applications|Applications|apps gerer desinstaller supprimer</item>
+        <item>MANAGE_DEFAULT_APPS_SETTINGS|Applications par défaut|Applications|navigateur telephone sms choisir</item>
+        <item>HOME_SETTINGS|Écran d’accueil par défaut|Applications|launcher rawos one ui</item>
+        <item>MANAGE_UNKNOWN_APP_SOURCES|Installer des apps inconnues|Accès spécial|apk source inconnue</item>
+        <item>action.MANAGE_OVERLAY_PERMISSION|Vue en premier plan|Accès spécial|superposition bulle au dessus</item>
+        <item>USAGE_ACCESS_SETTINGS|Accès aux données d’utilisation|Accès spécial|temps</item>
+        <item>MANAGE_ALL_FILES_ACCESS_PERMISSION|Accès à tous les fichiers|Accès spécial|stockage</item>
+        <item>action.MANAGE_WRITE_SETTINGS|Modifier les paramètres système|Accès spécial|autorisation</item>
+        <item>REQUEST_SCHEDULE_EXACT_ALARM|Alarmes et rappels|Accès spécial|reveil</item>
+        <item>PICTURE_IN_PICTURE_SETTINGS|Image incrustée|Accès spécial|pip video fenetre</item>
+        <item>ACCESSIBILITY_SETTINGS|Accessibilité|Accessibilité|vision audition talkback loupe</item>
+        <item>CAPTIONING_SETTINGS|Sous-titres|Accessibilité|video texte</item>
+        <item>LOCALE_SETTINGS|Langues|Gestion globale|langue francais anglais traduire</item>
+        <item>APP_LOCALE_SETTINGS|Langue des applications|Gestion globale|langue app</item>
+        <item>INPUT_METHOD_SETTINGS|Clavier et saisie|Gestion globale|touches correction samsung gboard</item>
+        <item>HARD_KEYBOARD_SETTINGS|Clavier physique|Gestion globale|bluetooth usb</item>
+        <item>VOICE_INPUT_SETTINGS|Assistant vocal|Gestion globale|bixby google gemini voix</item>
+        <item>DATE_SETTINGS|Date et heure|Gestion globale|horloge fuseau horaire 24</item>
+        <item>SYNC_SETTINGS|Comptes|Comptes et sauvegarde|google samsung synchronisation mail</item>
+        <item>ADD_ACCOUNT_SETTINGS|Ajouter un compte|Comptes et sauvegarde|google samsung mail connexion</item>
+        <item>USER_SETTINGS|Utilisateurs|Comptes et sauvegarde|invite profil</item>
+        <item>SYSTEM_UPDATE_SETTINGS|Mise à jour logicielle|Mise à jour|android one ui version telecharger maj</item>
+        <item>DEVICE_INFO_SETTINGS|À propos du téléphone|À propos|modele imei numero serie version android</item>
+        <item>APPLICATION_DEVELOPMENT_SETTINGS|Options de développement|Système|developpeur debogage usb animation</item>
+        <item>SETTINGS|Paramètres|Paramètres|reglages options systeme</item>
+    </string-array>
+</resources>

@@ -39,6 +39,9 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var sheet: Sheet
     private lateinit var boot: BootView
     private lateinit var apps: Apps
+    private lateinit var finder: Finder
+    /** Search stays open while the user is away to allow a source. */
+    private var allowing = false
     private val chime = Chime()
     private var all = emptyList<App>()
     private var tile = 0
@@ -64,10 +67,16 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         search = SearchPanel(this).apply {
             onOpen = ::open
             onMenu = ::menu
+            onPick = { place(it, !isPlaced(it)) }
             onWeb = { start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, it), Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(it)))) }
             onStore = { start(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(it))), Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?c=apps&q=" + Uri.encode(it)))) }
             onProgress = { home.alpha = 1 - 0.7f * it.coerceIn(0f, 1f) }
         }
+        finder = Finder(this, { start(*it.toTypedArray()) }, ::settings)
+        search.finder = finder
+        search.logo = ::logo
+        search.results.onHome = { start(*it.home.toTypedArray()) }
+        search.results.onAllow = ::allow
         sheet = Sheet(this)
         boot = BootView(this)
         root = FrameLayout(this)
@@ -90,23 +99,26 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         home.widgets[2].setOnClickListener { start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
 
         apps = Apps(this, ::appsLoaded) { home.iconReady(it); search.iconReady(it) }
-        apps.first = { prefs.dock.orEmpty() + prefs.home.orEmpty() }
+        apps.first = { prefs.dock.orEmpty() + prefs.placed.orEmpty() }
         apps.onRemoved = { pkg, user ->
             val end = "#" + apps.serial(user)
             fun List<String>?.without() = this?.filterNot { it.startsWith("$pkg/") && it.endsWith(end) }
-            prefs.home = prefs.home.without(); prefs.dock = prefs.dock.without(); prefs.removed = prefs.removed.without()
+            prefs.placed = prefs.placed.without(); prefs.dock = prefs.dock.without()
         }
         apps.start()
     }
 
     override fun onDestroy() {
         apps.stop()
+        finder.stop()
+        search.results.stop()
         chime.release()
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        if (allowing) { allowing = false; search.sourcesChanged() }
         boot.hide()
         clock.post(tick)
         listen()
@@ -122,7 +134,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onStop() {
         super.onStop()
         boot.hide()
-        search.close(animated = false)
+        if (!allowing) search.close(animated = false)
     }
 
     /** Home button while already at home. */
@@ -180,32 +192,61 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private fun appsLoaded(list: List<App>) {
         all = list
         if (prefs.dock == null) prefs.dock = defaultDock(list)
+        if (prefs.placed == null) prefs.placed = essentials(list)
         show()
     }
 
     private fun show() {
-        val (h, d) = Layout.merge(all.map { it.key }, prefs.home.orEmpty(), prefs.dock.orEmpty(), prefs.removed.orEmpty())
         val byKey = all.associateBy { it.key }
-        home.setContent(h.mapNotNull(byKey::get), d.mapNotNull(byKey::get))
+        val dock = prefs.dock.orEmpty().filter { it in byKey }
+        val pages = Layout.pages(prefs.placed.orEmpty(), byKey.keys, dock)
+        home.setContent(pages.map { p -> p.mapNotNull(byKey::get) }, dock.mapNotNull(byKey::get))
         search.setApps(all)
     }
 
-    private fun defaultDock(list: List<App>): List<String> = listOf(
+    private fun isPlaced(app: App) = app.key in prefs.placed.orEmpty() || app.key in prefs.dock.orEmpty()
+
+    /** Adds an app after the last one, or takes it off the home screen. It always stays in search. */
+    private fun place(app: App, on: Boolean) {
+        if (on) prefs.placed = prefs.placed.orEmpty() + app.key else {
+            prefs.placed = prefs.placed.orEmpty() - app.key
+            prefs.dock = prefs.dock.orEmpty() - app.key
+        }
+        show()
+    }
+
+    private fun defaultDock(list: List<App>) = find(
+        list,
         Intent(Intent.ACTION_DIAL),
         Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
         Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
         Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
-    ).mapNotNull { i ->
+    )
+
+    /** A short first home screen: the user picks the rest. */
+    private fun essentials(list: List<App>): List<String> {
+        fun category(c: String) = Intent(Intent.ACTION_MAIN).addCategory(c)
+        val found = find(
+            list,
+            category(Intent.CATEGORY_APP_CALENDAR), category(Intent.CATEGORY_APP_GALLERY),
+            category(Intent.CATEGORY_APP_EMAIL), category(Intent.CATEGORY_APP_MAPS),
+            category(Intent.CATEGORY_APP_MUSIC), category(Intent.CATEGORY_APP_MARKET),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        return (found + list.filter { it.component.packageName == packageName }.map { it.key }) - prefs.dock.orEmpty().toSet()
+    }
+
+    /** The app that answers each intent. */
+    private fun find(list: List<App>, vararg intents: Intent): List<String> = intents.mapNotNull { i ->
         val pkg = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
         // When no default is set the system answers with its chooser: take the first real app
         list.firstOrNull { it.component.packageName == pkg }
             ?: packageManager.queryIntentActivities(i, 0).firstNotNullOfOrNull { r -> list.firstOrNull { it.component.packageName == r.activityInfo.packageName } }
     }.map { it.key }.distinct()
 
-    override fun arranged(home: List<App>, dock: List<App>) {
-        // Keep the place of apps that are only temporarily unavailable
+    override fun arranged(pages: List<List<App>>, dock: List<App>) {
         val here = all.map { it.key }.toSet()
-        prefs.home = home.map { it.key } + prefs.home.orEmpty().filter { it !in here }
+        prefs.placed = Layout.save(pages.map { p -> p.map { it.key } }, Layout.missing(prefs.placed.orEmpty(), here))
         prefs.dock = dock.map { it.key }
     }
 
@@ -243,19 +284,54 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     // ---- Search and panels ----------------------------------------------------------------
 
+    private fun logo(s: Section): App? {
+        if (s.kind == Section.Kind.LINKS) return all.firstOrNull { it.label == s.title }
+        return s.home.firstNotNullOfOrNull { i ->
+            val pkg = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            all.firstOrNull { it.component.packageName == pkg }
+        }
+    }
+
+    /** Asks for one source, or for everything that is missing. */
+    private fun allow(only: Finder.Source?) {
+        val wanted = finder.missing().filter { only == null || it == only }
+        val screen = Finder.Source.FILES in wanted && Build.VERSION.SDK_INT >= 30
+        val ask = wanted.filterNot { screen && it == Finder.Source.FILES }.flatMap { it.permissions.toList() }
+        if (ask.isNotEmpty()) { filesNext = screen; requestPermissions(ask.toTypedArray(), 2) } else if (screen) allFiles()
+    }
+
+    private var filesNext = false
+
+    private fun allFiles() {
+        if (Build.VERSION.SDK_INT < 30) return
+        allowing = true
+        start(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+        )
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        if (code != 2) return
+        search.sourcesChanged()
+        val refused = names.filterIndexed { i, _ -> results.getOrNull(i) != PackageManager.PERMISSION_GRANTED }
+        if (filesNext) { filesNext = false; allFiles() }
+        // Refused for good: Android no longer asks, only its own screen can change that
+        else if (names.isNotEmpty() && refused.contains(names[0]) && names.none(::shouldShowRequestPermissionRationale) && prefs.asked) {
+            allowing = true
+            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        prefs.asked = true
+    }
+
     override fun searchDrag(distance: Float) = search.drag(distance)
     override fun searchRelease(distance: Float, velocity: Float) = search.release(distance, velocity)
     override fun openSearch() = search.open()
 
     override fun menu(app: App) {
-        val placed = app.key !in prefs.removed.orEmpty()
+        val placed = isPlaced(app)
         val rows = mutableListOf(
-            Sheet.Row(getString(if (placed) R.string.menu_remove else R.string.menu_add)) {
-                prefs.home = prefs.home?.minus(app.key)
-                prefs.dock = prefs.dock?.minus(app.key)
-                prefs.removed = prefs.removed.orEmpty().minus(app.key) + if (placed) listOf(app.key) else emptyList()
-                show()
-            },
+            Sheet.Row(getString(if (placed) R.string.menu_remove else R.string.menu_add)) { place(app, !placed) },
             Sheet.Row(getString(R.string.menu_info)) {
                 getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null)
             },
@@ -272,6 +348,11 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
         val rows = mutableListOf<Sheet.Row>()
         if (!isDefault()) rows += Sheet.Row(getString(R.string.set_default), { getString(R.string.choose) }, closes = true) { askDefault() }
+        rows += Sheet.Row(getString(R.string.set_apps), { getString(R.string.choose) }, closes = true) { search.pick(::isPlaced) }
+        val open = Finder.Source.entries.size - finder.missing().size
+        rows += Sheet.Row(getString(R.string.src_ok), { "$open/${Finder.Source.entries.size}" }, closes = true) {
+            if (finder.missing().isEmpty()) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) else allow(null)
+        }
         rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin() }
         rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it) }
         rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; applySkin() }

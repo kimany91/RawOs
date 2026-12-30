@@ -14,11 +14,12 @@ class Prefs(c: Context) {
     var boot by flag(true)
     var sound by flag(false)
     var tilt by flag(true)
+    /** Access to contacts and the rest has been asked for at least once. */
+    var asked by flag(false)
 
     /** Null until the first layout has been saved. */
-    var home by keys()
+    var placed by keys()
     var dock by keys()
-    var removed by keys()
 
     private fun flag(default: Boolean) = object : ReadWriteProperty<Prefs, Boolean> {
         override fun getValue(thisRef: Prefs, property: KProperty<*>) = sp.getBoolean(property.name, default)

@@ -94,6 +94,9 @@ class Drawer(c: Context) : FrameLayout(c) {
     private var held: TileView? = null
     private var dragging = false
     private var hauling = false
+    private var past = false
+    /** A gesture that began outside of the panel and is not meant for it. */
+    var onPast: (MotionEvent) -> Unit = {}
     private var downX = 0f
     private var downY = 0f
     private var lastX = 0f
@@ -272,15 +275,17 @@ class Drawer(c: Context) : FrameLayout(c) {
         named()
         isOpen = false
         raiseTo(0f)
-        fun done() {
-            visibility = GONE
-            onProgress(0f)
-            onHide(null)
-            folder = null
-            held?.lifted = false; held = null; dragging = false; hauling = false
-            tiles.values.forEach(::removeView); tiles.clear()
-        }
-        if (animated) run(min(t, TOTAL), 0f, ::done) else { motion?.cancel(); t = 0f; done() }
+        if (animated) run(min(t, TOTAL), 0f, ::gone) else gone()
+    }
+
+    private fun gone() {
+        motion?.cancel(); t = 0f
+        visibility = GONE
+        onProgress(0f)
+        onHide(null)
+        folder = null
+        held?.lifted = false; held = null; dragging = false; hauling = false
+        tiles.values.forEach(::removeView); tiles.clear()
     }
 
     // ---- Name -----------------------------------------------------------------------------
@@ -319,8 +324,12 @@ class Drawer(c: Context) : FrameLayout(c) {
         v.app?.let { onMenu(it, v) }
     }
 
-    /** On its way out it is not there any more for the finger. */
-    override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        if (!hauling) gone()
+        return false
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         lastX = e.x; lastY = e.y
@@ -338,6 +347,16 @@ class Drawer(c: Context) : FrameLayout(c) {
     @Suppress("ClickableViewAccessibility") // Going back does the same as touching outside
     override fun onTouchEvent(e: MotionEvent): Boolean {
         lastX = e.x; lastY = e.y
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) past = false
+        else if (past) { onPast(e); return true }
+        else if (isOpen && !dragging && !hauling && !title.isFocused && !now.contains(downX, downY) && max(abs(e.x - downX), abs(e.y - downY)) > slop * 2) {
+            // More than a touch outside: the drawer shuts and the gesture goes to the home screen
+            past = true
+            close()
+            MotionEvent.obtain(e.downTime, e.downTime, MotionEvent.ACTION_DOWN, downX, downY, 0).run { onPast(this); recycle() }
+            onPast(e)
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> when {
                 hauling -> onHaul(e.x, e.y)

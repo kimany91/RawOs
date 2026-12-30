@@ -194,7 +194,7 @@ abstract class OnPhone {
 
     protected fun touch(action: Int, x: Float, y: Float, down: Long) {
         val d = activity.resources.displayMetrics.density
-        MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * d, y * d, 0).run { root.dispatchTouchEvent(this); recycle() }
+        MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * d, y * d, 0).run { if (activity.window.decorView === root.rootView) activity.dispatchTouchEvent(this) else root.dispatchTouchEvent(this); recycle() }
     }
 
     protected fun swipe(x0: Float, y0: Float, x1: Float, y1: Float, hold: Boolean = false, ms: Long = 160, mid: () -> Unit = {}) {

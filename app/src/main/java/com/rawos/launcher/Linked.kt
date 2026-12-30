@@ -477,7 +477,8 @@ class Shop(c: Context, private val desk: Desk, private val pick: (Kind) -> Unit)
         scroll.scrollTo(0, 0)
         setBackgroundColor(Skin.bg)
         visibility = VISIBLE
-        animate(0f, 1f, 300, { alpha = min(1f, it * 1.6f); scroll.translationY = (1 - it) * context.dp(64f) })
+        motion?.cancel()
+        motion = animate(0f, 1f, 300, { alpha = min(1f, it * 1.6f); scroll.translationY = (1 - it) * context.dp(64f) })
     }
 
     private fun cell(k: Kind, size: Int, gap: Int, row: Float): android.view.View {
@@ -493,7 +494,18 @@ class Shop(c: Context, private val desk: Desk, private val pick: (Kind) -> Unit)
     fun close() {
         if (!isOpen) return
         isOpen = false
-        animate(1f, 0f, 170, { alpha = it }) { visibility = GONE; column.removeAllViews() }
+        motion?.cancel()
+        motion = animate(1f, 0f, 170, { alpha = it }, ::gone)
+    }
+
+    private var motion: android.animation.ValueAnimator? = null
+    private fun gone() { motion?.cancel(); visibility = GONE; column.removeAllViews() }
+
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != android.view.MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        gone()
+        return false
     }
 
     private companion object { val ORDER = listOf(Kind.WEATHER, Kind.MUSIC, Kind.PHOTO, Kind.TASKS, Kind.MESSAGES, Kind.AGENDA, Kind.SCREEN, Kind.NOTE, Kind.SWITCHES, Kind.TIMER, Kind.CLOCK, Kind.DATE, Kind.BATTERY, Kind.COUNT, Kind.PERSON, Kind.YEAR) }

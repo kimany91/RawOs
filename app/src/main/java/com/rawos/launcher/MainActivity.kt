@@ -50,6 +50,7 @@ import java.time.LocalDateTime
 import java.time.format.FormatStyle
 import java.time.format.DateTimeFormatter
 import android.Manifest
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -113,7 +114,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
                 val u = Uri.parse("spotify:search:" + Uri.encode(q))
                 start(Intent(Intent.ACTION_VIEW, u).setPackage(Spotify.PACKAGE), Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + Uri.encode(q))))
             }
-            onProgress = ::blur
+            onProgress = { found = it; blur(max(found, unfolded)) }
         }
         spotify = Spotify(this)
         instagram = Instagram(this)
@@ -128,7 +129,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             onOpen = ::open
             onMenu = ::menu
             onCarry = ::menuAway
-            onProgress = ::blur
+            onProgress = { unfolded = it; blur(max(found, unfolded)) }
             onName = { f, s -> edit(f) { it.name = s } }
             onOrder = { f, apps -> edit(f) { b -> val gone = b.keys.filter { k -> k !in apps.map { it.key } }; b.keys.clear(); b.keys += apps.map { it.key } + gone } }
             onTake = { f, a, x, y -> 
@@ -140,6 +141,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             onHide = { home.opened = it }
             onHaul = home::haul
             onLand = home::land
+            onPast = { if (it.actionMasked == MotionEvent.ACTION_DOWN) home.free(it.x, it.y); home.dispatchTouchEvent(it) }
         }
         tasks = Tasks(this, Torches(this)).apply {
             onProgress = { p ->
@@ -157,7 +159,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             }
         }
         bubble = Bubble(this)
-        bubble.free = { x, y -> prefs.wheel && !search.isOpen && !drawer.isOpen && home.free(x, y) }
+        bubble.free = { x, y -> !search.isOpen && !drawer.isOpen && home.free(x, y) }
         sheet = Sheet(this)
         boot = BootView(this)
         shop = Shop(this, desk) { kind -> add(kind) }
@@ -179,6 +181,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
         @Suppress("DEPRECATION")
         root.setOnApplyWindowInsetsListener { _, i ->
+            edge = if (Build.VERSION.SDK_INT >= 29 && i.tappableElementInsets.bottom == 0) i.mandatorySystemGestureInsets.bottom else 0
             // Stable insets ignore the keyboard: only search makes room for it
             home.setInsets(i.stableInsetTop, i.stableInsetBottom)
             sheet.setInsets(i.stableInsetTop, max(i.systemWindowInsetBottom, i.stableInsetBottom))
@@ -244,6 +247,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun onPause() {
         super.onPause()
+        touched = false
         clock.removeCallbacks(tick)
         sensors.unregisterListener(this)
         if (boot.isRunning) boot.hide()
@@ -262,17 +266,27 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         super.onNewIntent(intent)
         // Back from signing in, rather than the home button
         if (reach(intent) || intent.action != Intent.ACTION_MAIN) return
-        // The end of that same gesture, not a wish to close what it has just opened
-        if (cutAt > 0 && SystemClock.uptimeMillis() - cutAt < 2000) { cutAt = 0; return }
+        val now = SystemClock.uptimeMillis()
+        // The end of a gesture that was already answered, or of the way back here: it can come late,
+        // and must not close what the finger has opened since
+        if (homeAt > 0 && now - homeAt < 1500) { homeAt = 0; return }
+        if (touched && intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0) return
+        if (!closeAll()) home.toFirstPage()
+    }
+
+    /** Nothing but the home screen. False when there was nothing else. */
+    private fun closeAll(): Boolean {
+        val any = shop.isOpen || home.editing != null || console.isOpen || search.isOpen || tasks.isOpen || drawer.isOpen
         boot.hide()
         sheet.close()
         bubble.close()
         ask.close()
         // Held by a finger, it closes with it: this can come late, after the finger
         if (wheel.editing) wheel.close()
-        if (shop.isOpen) { shop.close(); return }
-        if (home.editing != null) { home.edit(null); return }
-        if (console.isOpen) console.close() else if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
+        shop.close()
+        if (home.editing != null) home.edit(null)
+        console.close(); if (search.isOpen) search.close(); if (tasks.isOpen) tasks.close(); drawer.close()
+        return any
     }
 
     @Deprecated("Still the only callback available on every supported version")
@@ -340,6 +354,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private var behind = false
     private var under = false
     private fun covered() { home.visibility = if (behind || under) View.INVISIBLE else View.VISIBLE }
+
+    /** How far the search and a drawer are open: one may leave while the other comes. */
+    private var found = 0f
+    private var unfolded = 0f
 
     /** Blurs what is behind search. Before Android 12 there is only the veil. */
     private fun blur(p: Float) {
@@ -636,13 +654,38 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun searchDrag(distance: Float) = search.drag(distance)
     override fun searchRelease(distance: Float, velocity: Float) = search.release(distance, velocity)
     override fun openSearch() = search.open()
-    override fun searchCut() { cutAt = SystemClock.uptimeMillis(); search.open() }
+    override fun searchCut() { homeAt = SystemClock.uptimeMillis(); search.open() }
 
-    /** When the system last took a finger that was opening the search, or 0 once there was another. */
-    private var cutAt = 0L
+    // The gesture that goes home starts at the very bottom. From here, Android often says nothing
+    // about it: neither that it took the finger, nor that the home button was pressed
+    /** How high it may start, or 0 with buttons. */
+    private var edge = 0
+    private var lowX = 0f
+    private var lowY = -1f
+    /** Something else than the home screen was there when it began. */
+    private var over = false
+    /** When the last one was answered. */
+    private var homeAt = 0L
+    /** A finger came since the last time this screen was left. */
+    private var touched = false
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) cutAt = 0
-        return super.dispatchTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            touched = true
+            lowX = e.rawX; lowY = if (e.rawY >= root.height - edge) e.rawY else -1f
+            over = search.isOpen || drawer.isOpen || console.isOpen || tasks.isOpen || shop.isOpen || sheet.isOpen || ask.isOpen || bubble.isOpen || wheel.editing || home.editing != null
+            if (lowY >= 0) homeAt = 0
+            // On their way out they push the home screen aside: it must be in place for this finger
+            if (!tasks.isOpen) tasks.close(animated = false)
+        }
+        val done = super.dispatchTouchEvent(e)
+        val cut = e.actionMasked == MotionEvent.ACTION_CANCEL
+        if (lowY >= 0 && (cut || e.actionMasked == MotionEvent.ACTION_UP)) {
+            val up = lowY - e.rawY
+            lowY = -1f
+            if (up >= (if (cut) 1f else dp(32f)) && up > abs(e.rawX - lowX)) { homeAt = SystemClock.uptimeMillis(); if (over) closeAll() }
+        }
+        return done
     }
 
     // ---- Torches --------------------------------------------------------------------------

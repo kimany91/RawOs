@@ -165,4 +165,11 @@ class TaskForm(c: Context) : FrameLayout(c) {
         if (!animated) { visibility = GONE; return }
         animate().alpha(0f).translationY(context.dp(40f)).setDuration(160).setInterpolator(Skin.ease).withEndAction { visibility = GONE }
     }
+
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != android.view.MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        animate().cancel(); visibility = GONE
+        return false
+    }
 }

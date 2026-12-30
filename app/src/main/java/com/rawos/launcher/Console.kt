@@ -151,10 +151,11 @@ class Console(c: Context) : FrameLayout(c) {
         opening?.cancel()
         onCover(false)
         shut = 1f
-        fun done() { visibility = GONE; open = 0f; from = null }
-        if (!animated || !ValueAnimator.areAnimatorsEnabled()) { done(); return }
-        opening = animate(open, 0f, 260, { open = it; place() }, ::done)
+        if (!animated || !ValueAnimator.areAnimatorsEnabled()) { gone(); return }
+        opening = animate(open, 0f, 260, { open = it; place() }, ::gone)
     }
+
+    private fun gone() { opening?.cancel(); visibility = GONE; open = 0f; from = null }
 
     // ---- Motion ---------------------------------------------------------------------------
 
@@ -273,8 +274,12 @@ class Console(c: Context) : FrameLayout(c) {
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
     private var velocity: VelocityTracker? = null
 
-    /** On its way out it is not there any more for the finger. */
-    override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        gone()
+        return false
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         track(e)

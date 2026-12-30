@@ -178,6 +178,13 @@ class RawWheel(c: Context) : View(c) {
     private var held = false
     private val hold = Runnable { held = true; val n = downAt; if (n >= 0 && slots[n].app != null && !slots[n].auto) { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); onClear(n) } }
 
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        if (flown < 0) hide()
+        return false
+    }
+
     @SuppressLint("ClickableViewAccessibility") // The home screen drives it; here slots are only chosen
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!editing) return isOpen

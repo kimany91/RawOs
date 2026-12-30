@@ -78,7 +78,8 @@ class Ask(c: Context) : FrameLayout(c) {
         ok.strong = true
         visibility = VISIBLE
         setBackgroundColor(if (Skin.dark) 0xB3000000.toInt() else 0x99E4E4E1.toInt())
-        animate(0f, 1f, 200, { alpha = it; box.translationY = (1 - it) * context.dp(28f) })
+        motion?.cancel()
+        motion = animate(0f, 1f, 200, { alpha = it; box.translationY = (1 - it) * context.dp(28f) })
         field.requestFocus()
         post { context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
     }
@@ -112,7 +113,18 @@ class Ask(c: Context) : FrameLayout(c) {
         isOpen = false; search = null; turn++
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         field.clearFocus()
-        animate(alpha, 0f, 140, { alpha = it }) { visibility = GONE }
+        motion?.cancel()
+        motion = animate(alpha, 0f, 140, { alpha = it }, ::gone)
+    }
+
+    private var motion: android.animation.ValueAnimator? = null
+    private fun gone() { motion?.cancel(); visibility = GONE }
+
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        gone()
+        return false
     }
 
     @SuppressLint("ClickableViewAccessibility") // Touching around it is only a shortcut for back

@@ -102,10 +102,10 @@ class Bubble(c: Context) : FrameLayout(c) {
 
     override fun onDraw(canvas: Canvas) = canvas.drawColor((veil * if (light) 0 else 0x52).toInt() shl 24)
 
-    @Suppress("ClickableViewAccessibility") // Going back does the same
     /** On its way out it is not there any more for the finger. */
     override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
 
+    @Suppress("ClickableViewAccessibility") // Going back does the same
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { val through = light || free(e.x, e.y); close(); if (through) return false }
         return true

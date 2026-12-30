@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -77,7 +78,16 @@ class Sheet(c: Context) : FrameLayout(c) {
         motion?.cancel()
         val h = scroll.height.toFloat()
         val from = scroll.translationY / h.coerceAtLeast(1f)
-        motion = animate(from, 1f, 160, { scroll.translationY = it * h; alpha = 1 - it }) { visibility = GONE; closing = false }
+        motion = animate(from, 1f, 160, { scroll.translationY = it * h; alpha = 1 - it }, ::gone)
+    }
+
+    private fun gone() { motion?.cancel(); visibility = GONE; closing = false }
+
+    /** On its way out it is not there any more for the finger: what is behind takes over at once. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (isOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e)
+        gone()
+        return false
     }
 
     private class RowView(c: Context, private val row: Row, onTap: () -> Unit) : LinearLayout(c) {

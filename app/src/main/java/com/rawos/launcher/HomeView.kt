@@ -567,7 +567,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         track(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { val busy = editing != null || quiet; quiet = false; begin(e); if (busy) return true }
+            MotionEvent.ACTION_DOWN -> { val busy = editing != null || quiet; quiet = false; begin(e); if (busy) return true; blank = true }
             MotionEvent.ACTION_MOVE -> { decide(e); return mode != Mode.NONE }
             MotionEvent.ACTION_UP -> if (mode == Mode.WHEEL) {
                 mode = Mode.NONE; listener?.steer(e.x, e.y); listener?.drop(true)
@@ -592,10 +592,14 @@ class HomeView(c: Context) : ViewGroup(c) {
     /** The next touch closes a menu: it may hold, but opens nothing. */
     private var quiet = false
 
-    /** Whether no icon nor widget is there. The finger that asks has a menu to close. */
+    /** Of that touch: no icon nor widget is there. */
+    private var blank = true
+
+    /** Whether the home screen may take this finger, that closes something else first. */
     fun free(x: Float, y: Float): Boolean {
         val on = (0 until childCount).map(::getChildAt).firstOrNull { it.isShown && x >= it.x && x < it.x + it.width && y >= it.y && y < it.y + it.height && (it !is TileView || abs(x - it.x - it.width / 2f) <= size / 2f + context.dp(2f)) }
-        quiet = editing == null && (on == null || on is TileView && !on.docked && y > on.y + size + context.dp(3f))
+        blank = on == null || on is TileView && !on.docked && y > on.y + size + context.dp(3f)
+        quiet = editing == null
         return quiet
     }
 
@@ -653,7 +657,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         // onIntercept already tracked the first DOWN
         if (e.actionMasked != MotionEvent.ACTION_DOWN) track(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null) { resting = quick; hold(if (quick) 180L else ViewConfiguration.getLongPressTimeout().toLong()) }
+            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null && blank) { resting = quick; hold(if (quick) 180L else ViewConfiguration.getLongPressTimeout().toLong()) }
             MotionEvent.ACTION_MOVE -> {
                 decide(e)
                 when (mode) {
@@ -679,7 +683,8 @@ class HomeView(c: Context) : ViewGroup(c) {
         var vx = velocity?.xVelocity ?: 0f
         var vy = velocity?.yVelocity ?: 0f
         // Only its two ends are known: no more than the average can be
-        if (moves == 0) { val s = max(1L, e.eventTime - e.downTime) / 1000f; vx = (e.rawX - bornX) / s; vy = (e.rawY - bornY) / s }
+        val s = max(1L, e.eventTime - e.downTime) / 1000f
+        if (moves < 3) { vx = (e.rawX - bornX) / s; vy = (e.rawY - bornY) / s }
         val done = mode
         mode = Mode.NONE
         when (done) {

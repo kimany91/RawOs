@@ -43,7 +43,14 @@ class BusyTest : OnPhone() {
         lump(gapX, 560f, gapX, 540f, 2, ms = 60); settle(); assertFalse(search.isOpen)
     }
 
+    /** A phone without buttons: the system listens to the last 32 dp. */
+    private fun gestures() {
+        val i = android.graphics.Insets.of(0, 0, 0, (32 * dp).toInt())
+        root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.mandatorySystemGestures(), i).build())
+    }
+
     @Test fun `from the very bottom the system takes the finger, the apps open all the same`() {
+        gestures()
         for ((mid, up) in listOf(2 to 200f, 1 to 30f, 1 to 12f, 0 to 12f)) {
             lump(200f, tall - 4, 200f, tall - 4 - up, mid, MotionEvent.ACTION_CANCEL, 60); run(80)
             // It then says that the home button was pressed
@@ -69,5 +76,28 @@ class BusyTest : OnPhone() {
             swipe(gapX, 600f, gapX, 300f, ms = 120); settle()
             assertTrue("stopped $wait", search.isOpen); search.close(); settle()
         }
+    }
+
+    @Test fun `going home with a gesture always closes what is there, and nothing that came after`() {
+        gestures()
+        fun low(end: Int) { gestures(); lump(200f, tall - 4, 200f, tall - 300, 1, end, 120) }
+        val late = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        for (end in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) for (told in listOf(false, true)) {
+            for ((name, open) in listOf<Pair<String, () -> Unit>>("apps" to { activity.openSearch() }, "settings" to { console.open(null) }, "torches" to { tasks.open() }, "sheet" to { sheet.show("x", listOf(Sheet.Row("a") {})) }, "widgets" to { shop.open(home.size, home.gap, home.margin, home.rowStep) }, "ask" to { ask.show("x") {} })) {
+                open(); settle()
+                low(end); run(60)
+                assertFalse("$name $end", search.isOpen || console.isOpen || tasks.isOpen || sheet.isOpen || shop.isOpen || ask.isOpen)
+                // At once the apps again, and only then does the system say that it went home
+                swipe(gapX, 600f, gapX, 380f, ms = 110); run(60)
+                if (told) control!!.newIntent(late)
+                settle(); assertTrue("$name $end $told", search.isOpen)
+                low(end); settle(); assertFalse(search.isOpen); run(1600)
+            }
+        }
+        // Pressed for good, it closes them, and the word that comes late from an app does not
+        activity.openSearch(); settle(); homeKey(); settle(); assertFalse(search.isOpen)
+        control!!.pause().stop(); run(300); control!!.restart().start().resume()
+        swipe(gapX, 600f, gapX, 380f, ms = 110); control!!.newIntent(Intent(late).addFlags(Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT)); settle()
+        assertTrue(search.isOpen)
     }
 }

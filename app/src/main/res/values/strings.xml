@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">RawOs</string>
+    <string name="search">SEARCH</string>
+    <string name="nothing">NOTHING</string>
+    <string name="web">WEB ↗</string>
+    <string name="store">STORE ↗</string>
+    <string name="menu_info">App info</string>
+    <string name="menu_uninstall">Uninstall</string>
+    <string name="menu_remove">Remove from home</string>
+    <string name="menu_add">Add to home</string>
+    <string name="set_default">Default launcher</string>
+    <string name="choose">CHOOSE</string>
+    <string name="set_theme">Theme</string>
+    <string name="dark">DARK</string>
+    <string name="light">LIGHT</string>
+    <string name="set_icons">Icons</string>
+    <string name="mono">MONO</string>
+    <string name="color">COLOR</string>
+    <string name="set_background">Background</string>
+    <string name="raw">RAW</string>
+    <string name="wallpaper">WALLPAPER</string>
+    <string name="set_boot">Boot animation</string>
+    <string name="set_sound">Boot sound</string>
+    <string name="set_tilt">Turn phone to change page</string>
+    <string name="on">ON</string>
+    <string name="off">OFF</string>
+    <string name="cant_open">Can’t open this app</string>
+    <string name="battery">BATTERY</string>
+    <string name="charging">CHARGING</string>
+    <string name="cd_clock">Clock</string>
+    <string name="cd_date">Calendar</string>
+    <string name="cd_battery">Battery, %1$d percent</string>
+    <string name="cd_open_search">Open search</string>
+    <string name="cd_home">Home</string>
+</resources>

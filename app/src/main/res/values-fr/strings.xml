@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search">RECHERCHE</string>
+    <string name="nothing">RIEN</string>
+    <string name="web">WEB ↗</string>
+    <string name="store">STORE ↗</string>
+    <string name="menu_info">Infos de l’app</string>
+    <string name="menu_uninstall">Désinstaller</string>
+    <string name="menu_remove">Retirer de l’accueil</string>
+    <string name="menu_add">Ajouter à l’accueil</string>
+    <string name="set_default">Launcher par défaut</string>
+    <string name="choose">CHOISIR</string>
+    <string name="set_theme">Thème</string>
+    <string name="dark">SOMBRE</string>
+    <string name="light">CLAIR</string>
+    <string name="set_icons">Icônes</string>
+    <string name="mono">MONO</string>
+    <string name="color">COULEUR</string>
+    <string name="set_background">Fond</string>
+    <string name="raw">RAW</string>
+    <string name="wallpaper">FOND D’ÉCRAN</string>
+    <string name="set_boot">Animation cartouche</string>
+    <string name="set_sound">Son au lancement</string>
+    <string name="set_tilt">Tourner le tel = page</string>
+    <string name="on">OUI</string>
+    <string name="off">NON</string>
+    <string name="cant_open">Impossible d’ouvrir cette app</string>
+    <string name="battery">BATTERIE</string>
+    <string name="charging">EN CHARGE</string>
+    <string name="cd_clock">Horloge</string>
+    <string name="cd_date">Agenda</string>
+    <string name="cd_battery">Batterie, %1$d pour cent</string>
+    <string name="cd_open_search">Ouvrir la recherche</string>
+    <string name="cd_home">Accueil</string>
+</resources>

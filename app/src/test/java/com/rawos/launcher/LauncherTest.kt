@@ -47,25 +47,40 @@ import java.lang.reflect.Proxy
 import java.time.Duration
 
 class LauncherTest : OnPhone() {
-    @Test fun `tiles stay hooked on screen while pulled, then turn the page when released`() {
+    @Test fun `the page follows the finger, columns fall into place one after the other`() {
         shot("home")
         val first = visible()
         val still = edges()
-        swipe(320f, 600f, 215f, 600f, ms = 400) {
+        val x0 = tile("Agenda").let { it.translationX to it.width }
+        swipe(320f, 600f, 150f, 600f, ms = 300) {
             shot("turn_drag")
-            assertEquals("no other page before release", first, visible())
-            edges().zip(still).forEach { (now, was) ->
-                assertEquals("hooked side does not move", was.second, now.second, 0.6f)
-                assertTrue("stretched towards the finger", now.first < was.first - 10)
-                assertTrue("never leaves the screen", now.first >= 0f)
-            }
+            assertTrue("both pages are on screen", visible().size > first.size)
         }
-        for (i in 1..5) { run(48); shot("fly_$i") }
+        // Nobody touches a neighbour, and every column has its own pace
+        val spread = HashSet<Int>()
+        for (i in 1..40) {
+            run(16); if (i % 3 == 1 && i < 25) shot("fly_${i / 3}")
+            val row = tiles().filter { it.visibility == View.VISIBLE && !it.docked }.groupBy { it.translationY }.values.map { r -> r.sortedBy { it.translationX } }
+            row.forEach { r -> r.zipWithNext { a, b -> assertTrue("${a.app!!.label} and ${b.app!!.label} overlap", b.drawnLeft() > a.drawnRight()); spread += Math.round(b.translationX - a.translationX) } }
+        }
+        assertTrue("spacing breathes: $spread", spread.max() - spread.min() > 15)
         settle(); shot("page2")
         assertTrue(visible().isNotEmpty() && visible().none { it in first })
+        assertTrue(tiles().filter { it.visibility == View.VISIBLE }.all { it.alpha == 1f && it.scaleX == 1f })
         swipe(60f, 600f, 340f, 600f); settle()
         assertEquals(first, visible())
         assertEquals(still, edges())
+        assertEquals(x0.first, tile("Agenda").translationX, 0f)
+    }
+
+    @Test fun `a page is caught in full flight without a jump`() {
+        val first = visible()
+        swipe(320f, 600f, 200f, 600f, ms = 100); run(80)
+        val t = tiles().first { it.app!!.label == first[1] }
+        val before = t.translationX
+        swipe(300f, 600f, 280f, 600f, ms = 60) { assertEquals(before, t.translationX, home.width * 0.3f) }
+        settle()
+        assertTrue(visible().none { it in first })
     }
 
     @Test fun `short or impossible pulls come back`() {
@@ -219,6 +234,14 @@ class LauncherTest : OnPhone() {
         sheet.close(); settle(); shot("light")
         activity.settings(); settle(); tap("Icônes"); settle()
         sheet.close(); settle(); shot("light_color")
+        // The icons follow the theme at once
+        fun plates() = tiles().map { Color.luminance(it.app!!.icon!!.bitmap.getPixel(2, 2)) }
+        assertTrue("${plates()}", plates().any { it > 0.9f })
+        activity.settings(); settle(); tap("Thème"); settle()
+        sheet.close(); settle(); shot("dark_color")
+        assertTrue("${plates()}", plates().none { it > 0.9f })
+        activity.settings(); settle(); tap("Thème"); settle(); sheet.close(); settle()
+        assertTrue("${plates()}", plates().any { it > 0.9f })
         assertFalse(Prefs(activity).dark)
         assertTrue(Prefs(activity).color)
     }
@@ -243,14 +266,24 @@ class LauncherTest : OnPhone() {
         assertTrue("${sharp(before)} then ${sharp(after)}", sharp(after) * 10 < sharp(before))
     }
 
-    @Test fun `the wallpaper setting takes a new window`() {
-        Prefs(activity).wallpaper = true
-        launch()
-        val flags = activity.window.attributes.flags
-        assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0)
-        assertTrue("see-through surface", android.graphics.PixelFormat.formatHasAlpha(activity.window.attributes.format))
-        Prefs(activity).wallpaper = false
-        launch()
-        assertEquals(0, activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+    @Config(sdk = [34, 35, 36])
+    @Test fun `the wallpaper shows at once, in the same window`() {
+        fun window() = activity.window.attributes.run {
+            assertTrue("shows the wallpaper", flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0)
+            assertTrue("see-through surface", android.graphics.PixelFormat.formatHasAlpha(format))
+        }
+        // What the system reads before the app even starts
+        val theme = activity.packageManager.getActivityInfo(activity.componentName, 0).themeResource
+        activity.resources.newTheme().run { applyStyle(theme, true); obtainStyledAttributes(intArrayOf(android.R.attr.windowShowWallpaper)) }.run { assertTrue(getBoolean(0, false)); recycle() }
+        fun back() = Color.alpha((root.background as ColorDrawable).color)
+        window(); assertEquals("raw hides it", 255, back())
+        val same = activity
+        activity.settings(); settle()
+        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
+        fun tap() = (1 until panel.childCount).map(panel::getChildAt).first { ((it as ViewGroup).getChildAt(0) as android.widget.TextView).text == "Fond" }.performClick()
+        tap(); settle()
+        window(); assertTrue("${back()}", back() < 80)
+        assertTrue(activity === same && !same.isFinishing && sheet.isOpen)
+        tap(); settle(); assertEquals(255, back())
     }
 }

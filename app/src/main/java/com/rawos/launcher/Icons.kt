@@ -23,9 +23,10 @@ import kotlin.math.min
  *  3. find the logo from its sharp outline: backgrounds, plain or gradient, have none;
  *  4. zoom so that every logo is centred at the common size, extending the background.
  * Pictures that run up to the edges have no logo to resize and simply cover the frame.
+ * With the dark theme, the background then gives way to the dark plate: see [night].
  */
 object Icons {
-    fun render(d: Drawable, size: Int, color: Boolean): Icon {
+    fun render(d: Drawable, size: Int, color: Boolean, dark: Boolean = false): Icon {
         // Work larger than the frame: logos are resized afterwards
         val n = size * 3 / 2
         if (!color && d is AdaptiveIconDrawable && Build.VERSION.SDK_INT >= 33) d.monochrome?.let { glyph ->
@@ -62,19 +63,22 @@ object Icons {
             } else Canvas(out).drawBitmap(art, move, smooth())
             art = out
         }
+        val night = if (dark) night(if (box == null && !covers) return Icon(blank(size).apply { eraseColor(NIGHT) }, false, NIGHT) else pixels(art), n) else null
+        if (night != null) return Icon(Bitmap.createScaledBitmap(Bitmap.createBitmap(night, n, n, Bitmap.Config.ARGB_8888), size, size, true), false, NIGHT)
         return Icon(Bitmap.createScaledBitmap(art, size, size, true), false, back)
     }
 
-    /** A flat sign in one colour, on white like Google's own icons. */
-    fun symbol(d: Drawable, tint: Int, size: Int, color: Boolean): Icon {
+    /** A flat sign in one colour, on white like Google's own icons, or on the dark plate. */
+    fun symbol(d: Drawable, tint: Int, size: Int, color: Boolean, dark: Boolean = false): Icon {
         val n = size * 3 / 2
         d.setBounds(0, 0, n, n)
         val glyph = mask(pixels(blank(n).also { d.draw(Canvas(it)) }), n, size)
         if (!color) return Icon(glyph, true, 0)
         val out = blank(size)
-        out.eraseColor(Color.WHITE)
-        Canvas(out).drawBitmap(glyph, 0f, 0f, smooth().apply { this.color = tint })
-        return Icon(out, false, Color.WHITE)
+        val back = if (dark) NIGHT else Color.WHITE
+        out.eraseColor(back)
+        Canvas(out).drawBitmap(glyph, 0f, 0f, smooth().apply { this.color = if (dark) bright(tint, true) else tint })
+        return Icon(out, false, back)
     }
 
     // ---- Drawing and peeling --------------------------------------------------------------
@@ -228,7 +232,71 @@ object Icons {
         var light = 0f
         var count = 0
         for (p in px) if (Color.alpha(p) > 128) { light += Color.luminance(p); count++ }
-        return if (count > 0 && light / count > 0.6f) 0xFF1C1C1E.toInt() else Color.WHITE
+        return if (count > 0 && light / count > 0.6f) NIGHT else Color.WHITE
+    }
+
+    // ---- Dark theme -----------------------------------------------------------------------
+
+    /** The dark plate, same as [Skin.tile]. */
+    private const val NIGHT = 0xFF161617.toInt()
+
+    /**
+     * Lifts the logo off its background and lays it on the dark plate. A white logo on a
+     * colour takes that colour, so that the app is still known by it; dark logos get
+     * light. Null when it is a picture.
+     */
+    private fun night(px: IntArray, n: Int): IntArray? {
+        val ground = Ground.of(px, n) ?: return null
+        val mid = ground.color(n / 2, n / 2)
+        val plain = chroma(mid) < 0.12f
+        return IntArray(px.size) { i ->
+            val p = px[i]
+            val x = i % n; val y = i / n
+            val g = ground.color(x, y)
+            val v = ground.distance(p, x, y)
+            // Darker than the background without a colour of its own: faint, it is a shadow
+            val shade = Color.luminance(p) < Color.luminance(g) && chroma(p) < max(0.15f, chroma(g) + 0.05f) && (plain || near(p, g))
+            val a = if (shade) fade(v, 0.22f, 0.5f) else fade(v, 0.1f, 0.34f)
+            if (a == 0f) return@IntArray NIGHT
+            // What the logo is made of, without the background that shows through its soft edge
+            fun un(c: Int, b: Int) = ((c - (1 - a) * b) / a).toInt().coerceIn(0, 255)
+            val ink = Color.rgb(un(Color.red(p), Color.red(g)), un(Color.green(p), Color.green(g)), un(Color.blue(p), Color.blue(g)))
+            val own = bright(ink, plain)
+            // From white to a colour of its own, little by little: glossy logos have both
+            val out = if (plain) own else mix(bright(g, false), own, fade(chroma(ink), 0.12f, 0.5f))
+            mix(NIGHT, out, a)
+        }
+    }
+
+    private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
+        lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), t).toInt(), lerp(Color.green(a).toFloat(), Color.green(b).toFloat(), t).toInt(),
+        lerp(Color.blue(a).toFloat(), Color.blue(b).toFloat(), t).toInt(),
+    )
+
+    private fun chroma(c: Int) = (max(Color.red(c), max(Color.green(c), Color.blue(c))) - min(Color.red(c), min(Color.green(c), Color.blue(c)))) / 255f
+
+    /** Same proportions of red, green and blue: one is the other in the shade. */
+    private fun near(p: Int, g: Int): Boolean {
+        val k = max(Color.red(p), max(Color.green(p), Color.blue(p))) / max(Color.red(g), max(Color.green(g), Color.blue(g))).coerceAtLeast(1).toFloat()
+        return distance(p, Color.rgb((Color.red(g) * k).toInt().coerceAtMost(255), (Color.green(g) * k).toInt().coerceAtMost(255), (Color.blue(g) * k).toInt().coerceAtMost(255))) < 0.2f
+    }
+
+    /** Light enough to be read on the dark plate. Greys and blacks are turned over if [flip]. */
+    private fun bright(c: Int, flip: Boolean): Int {
+        val r = Color.red(c) / 255f; val g = Color.green(c) / 255f; val b = Color.blue(c) / 255f
+        val high = max(r, max(g, b)); val low = min(r, min(g, b))
+        val l = (high + low) / 2
+        val grey = 1 - fade(high - low, 0.08f, 0.25f)
+        // Seen as equally light, blue needs more than yellow
+        val least = lerp(0.42f, 0.58f, fade(b - max(r, g), 0f, 0.4f))
+        val to = lerp(max(l, least), if (flip) max(l, 0.92f - l * 0.35f) else max(l, least), grey)
+        if (to <= l) return c
+        // Lighter with the same hue and as vivid, except what is nearly grey
+        val span = high - low
+        val vivid = span / (1 - abs(2 * l - 1)).coerceAtLeast(0.01f)
+        val wide = lerp(vivid * (1 - abs(2 * to - 1)), min(span, 1 - abs(2 * to - 1)), grey)
+        fun up(v: Float) = ((to + (if (span > 0) (v - low) / span - 0.5f else 0f) * wide) * 255).toInt().coerceIn(0, 255)
+        return Color.rgb(up(r), up(g), up(b))
     }
 
     // ---- Background model -----------------------------------------------------------------
@@ -242,6 +310,11 @@ object Icons {
             val u = x / n.toDouble(); val v = y / n.toDouble()
             val k = c[channel]
             return (k[0] + u * k[1] + v * k[2] + u * u * k[3] + u * v * k[4] + v * v * k[5]).toFloat()
+        }
+
+        fun color(x: Int, y: Int): Int {
+            fun c(i: Int) = value(i, x, y).toInt().coerceIn(0, 255)
+            return Color.rgb(c(0), c(1), c(2))
         }
 
         fun distance(p: Int, x: Int, y: Int) = max(

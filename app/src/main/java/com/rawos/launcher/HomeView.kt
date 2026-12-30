@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -13,16 +14,13 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-import android.view.animation.LinearInterpolator
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import kotlin.math.sin
 
 /** Pages of square frames plus the dock. Owns paging, drag and drop and the pull towards search. */
 class HomeView(c: Context) : ViewGroup(c) {
@@ -43,7 +41,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     var columns = 4; private set
     var size = 0; private set
     var margin = 0; private set
-    /** Space between frames. Generous on purpose: this is the room they have to stretch. */
+    /** Space between frames. Generous on purpose: this is the room they have to move. */
     var gap = 0; private set
     private val inner = c.dp(12)
     private val label = TileView.labelHeight(c)
@@ -66,18 +64,23 @@ class HomeView(c: Context) : ViewGroup(c) {
     private val battery = BatteryWidget(c)
     val widgets = listOf(clock, date, battery)
 
-    // Paging. While dragging, the page stays put and only [pull] grows. Then either a
-    // release carries everything to the next page, or the tiles spring back.
+    // Paging. Every column of the strip of pages has a scroll position of its own. The one
+    // under the finger sticks to it and the others follow, the further the later, so that a
+    // movement spreads out from the finger and dies down in a small swing.
     private var page = 0
     private var pages = 1
-    /** Finger travel in pixels, positive towards the next page. */
+    private var scroll = FloatArray(0)
+    private var speed = FloatArray(0)
+    /** Column of the strip where the movement starts. */
+    private var anchor = 0
+    /** Where the finger wants the page, relative to the current one. Only while it is down. */
     private var pull = 0f
-    /** 1 while held, then swings back to 0 when the pull is abandoned. */
-    private var spring = 1f
-    private var from = 0
-    /** Milliseconds since the tiles were let go, negative when there is no page turn. */
-    private var clockMs = -1f
-    private var pager: ValueAnimator? = null
+    private var pulled = false
+    /** What was left to travel when the finger caught the page. */
+    private var caught = 0f
+    private var ticking = false
+    private var lastTick = 0L
+    private val ticker = Choreographer.FrameCallback { tick(it) }
     private val dots = Paint()
 
     // Touch
@@ -212,7 +215,8 @@ class HomeView(c: Context) : ViewGroup(c) {
             t.invalidate()
             move(t, left + i * step - gap / 2f, dockTop, animated)
         }
-        if (page > pages - 1 && held == null) { pager?.cancel(); rest(pages - 1) }
+        if (page > pages - 1 && held == null) page = pages - 1
+        if (!ticking && !pulled) rest(page)
         place()
     }
 
@@ -242,144 +246,168 @@ class HomeView(c: Context) : ViewGroup(c) {
 
     // ---- Motion ---------------------------------------------------------------------------
 
-    /** How far a tile may reach: never past the edge of the screen. */
-    private fun reach() = min(margin - context.dp(6f), gap * 0.8f)
-
-    /** Position in the wave: tiles on the side the finger pulls towards move first. */
-    private fun order(v: FrameView, dir: Int) = if (dir > 0) v.col else columns - v.col - v.span
-
-    /** Stretch of a held tile. Firm at first, then it saturates like a rubber band. */
-    private fun tension(order: Int): Float {
-        val next = page(if (clockMs >= 0) from else page, sign(pull).toInt())
-        val travel = max(0f, abs(pull) - order * width * 0.014f)
-        val firm = if (next == null) 0.55f else 1f
-        return reach() * firm * (1 - exp(-travel / (width * 0.13f))) * spring
-    }
-
     private fun page(from: Int, dir: Int) = (from + dir).takeIf { it in 0 until pages && dir != 0 }
 
-    /**
-     * Stretch of a tile in flight, [u] going from 0 to 1: the hooked side holds on a bit
-     * longer, then catches up, overshoots into a slight squash and settles.
-     */
-    private fun flight(u: Float, start: Float): Float {
-        val most = gap * 0.85f
-        if (u <= 0f) return start
-        if (u < HOLD) return lerp(start, most, sin(u / HOLD * PI / 2).toFloat())
-        val q = min(1f, (u - HOLD) / (1 - HOLD))
-        return most * exp(-2.6f * q) * cos(1.5 * PI * q).toFloat()
+    /** Makes room for new pages while something moves. */
+    private fun columnsReady() {
+        val n = pages * columns
+        if (scroll.size == n) return
+        val was = scroll.size
+        scroll = scroll.copyOf(n); speed = speed.copyOf(n)
+        for (i in was until n) scroll[i] = if (was > 0) scroll[was - 1] else page * width.toFloat()
+    }
+
+    private fun tick(now: Long) {
+        ticking = false
+        val dt = if (lastTick == 0L) 1 / 60f else ((now - lastTick) / 1e9f).coerceIn(0f, 0.05f)
+        lastTick = now
+        columnsReady()
+        // Small equal steps, so that it feels the same at 60 and at 120 Hz
+        val steps = max(1, ceil(dt / 0.004f).toInt())
+        repeat(steps) { advance(dt / steps) }
+        if (scroll.indices.all { abs(scroll[it] - goal(it)) < 0.5f && abs(speed[it]) < 20f }) {
+            lastTick = 0
+            if (!pulled) rest(page)
+        } else keepMoving()
+        place()
+    }
+
+    private fun keepMoving() {
+        if (ticking) return
+        ticking = true
+        Choreographer.getInstance().postFrameCallback(ticker)
+    }
+
+    private fun advance(dt: Float) {
+        if (dt <= 0f) return
+        for (i in scroll.indices) {
+            val far = min(abs(i - anchor), 2 * columns - 1)
+            val to = goal(i)
+            if (pulled) {
+                val was = scroll[i]
+                scroll[i] = if (far == 0) to else to + (was - to) * exp(-dt / (far * LAG))
+                speed[i] = lerp(speed[i], (scroll[i] - was) / dt, 0.25f)
+            } else {
+                val w = max(SLOWEST, QUICKEST - far * CASCADE)
+                speed[i] += (w * w * (to - scroll[i]) - 2 * SWING * w * speed[i]) * dt
+                scroll[i] += speed[i] * dt
+            }
+        }
+        // Neighbours never touch, however fast it goes
+        val most = gap * 0.8f
+        for (i in anchor + 1 until scroll.size) scroll[i] = min(scroll[i], scroll[i - 1] + most)
+        for (i in min(anchor, scroll.size) - 1 downTo 0) scroll[i] = max(scroll[i], scroll[i + 1] - most)
+    }
+
+    /** Where column [i] of the strip is heading. */
+    private fun goal(i: Int): Float {
+        val at = page * width.toFloat()
+        if (!pulled || pull == 0f) return at
+        if (page(page, sign(pull).toInt()) != null) return at + pull
+        // Nothing on that side: the columns close up against the edge
+        val col = i % columns
+        val wall = if (pull > 0) col else columns - 1 - col
+        return at + sign(pull) * margin * (1 - exp(-abs(pull) / (width * 0.35f))) * (0.45f + 0.2f * wall)
     }
 
     private fun place() {
-        if (width == 0) return
-        val flying = clockMs >= 0
-        val dir = if (flying) sign((page - from).toFloat()).toInt() else if (pull >= 0) 1 else -1
+        if (width == 0 || size == 0) return
+        columnsReady()
         for (i in 0 until childCount) {
             val v = getChildAt(i) as FrameView
             if (v === held && mode == Mode.DRAG) continue
             v.translationY = v.gy
-            if (v.docked) {
-                v.stretch(0f, 0f)
-                v.translationX = v.gx
-                v.visibility = VISIBLE
-                continue
-            }
-            val order = order(v, dir)
-            val x: Float
-            val stretch: Float
-            if (flying) {
-                val arriving = v.page == page
-                if (!arriving && v.page != from) { v.visibility = INVISIBLE; continue }
-                val u = ((clockMs - (order + if (arriving) columns else 0) * STEP) / FLIGHT).coerceIn(0f, 1f)
-                val start = if (arriving) 0f else tension(order)
-                val lead = lerp(start, width.toFloat(), Skin.ease.getInterpolation(u))
-                x = v.gx - v.page * width + dir * ((if (arriving) width else 0) - lead)
-                stretch = flight(u, start)
-            } else {
-                stretch = tension(order)
-                x = v.gx - page * width - dir * stretch
-            }
-            v.translationX = x
-            // The leading side is where the view is, the other one trails behind
-            if (dir > 0) v.stretch(0f, stretch) else v.stretch(stretch, 0f)
-            val side = if (v is TileView) gap / 2f else 0f
-            val l = x + side - if (dir > 0) 0f else stretch
-            val r = x + v.measuredWidth - side + if (dir > 0) stretch else 0f
-            v.visibility = if (r > 0 && l < width) VISIBLE else INVISIBLE
+            if (v.docked) { v.pose(0f); v.translationX = v.gx; v.visibility = VISIBLE; continue }
+            val first = v.page * columns + v.col
+            val last = first + v.span - 1
+            if (last >= scroll.size) { v.visibility = INVISIBLE; continue }
+            val at = (scroll[first] + scroll[last]) / 2
+            v.translationX = v.gx - at
+            v.pose(min(1f, abs(v.page * width - at) / width))
+            v.visibility = if (v.translationX + v.measuredWidth > 0 && v.translationX < width) VISIBLE else INVISIBLE
         }
         invalidate()
     }
 
-    /** Skips to the end of whatever is moving. */
-    private fun finish() {
-        pager?.end()
-        pager?.cancel() // ending a tug starts its way back
-        if (clockMs < 0) rest(page)
+    /** Everything still, on page [at]. */
+    private fun rest(at: Int) {
+        Choreographer.getInstance().removeFrameCallback(ticker)
+        ticking = false; lastTick = 0
+        page = at; pull = 0f; pulled = false
+        columnsReady()
+        scroll.fill(at * width.toFloat()); speed.fill(0f)
     }
 
-    private fun rest(at: Int) {
-        page = at; from = at; pull = 0f; spring = 1f; clockMs = -1f
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        rest(page)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (size == 0) return
+        if (size == 0 || width == 0) return
         val q = context.dp(5f)
         val step = q * 2.2f
         val x = (width - (pages - 1) * step - q) / 2
         val y = dockTop - context.dp(24f)
         dots.color = Skin.dim
         for (i in 0 until pages) canvas.drawRect(x + i * step, y, x + i * step + q, y + q, dots)
-        // The marker obeys the same rules: hooked, stretched, released
-        val tug = sign(pull) * 0.5f * tension(0) / reach()
-        val a: Float
-        val z: Float
-        if (clockMs >= 0) {
-            fun at(start: Float, late: Float) = lerp(start, page.toFloat(), Skin.ease.getInterpolation(((clockMs - late) / FLIGHT).coerceIn(0f, 1f)))
-            a = at(from + tug, 0f); z = at(from.toFloat(), 90f)
-        } else {
-            a = page + tug; z = page.toFloat()
-        }
+        // The marker is as long as the first and the last column are apart
+        val a = scroll[page * columns] / width
+        val z = scroll[page * columns + columns - 1] / width
         dots.color = Skin.RED
         canvas.drawRect(x + min(a, z) * step, y, x + max(a, z) * step + q, y + q, dots)
     }
 
     // ---- Paging ---------------------------------------------------------------------------
 
-    /** Turns one page. Without a page on that side, the tiles tug and come back. */
+    /** Turns one page. Without a page on that side, the tiles bump and come back. */
     fun turn(dir: Int): Boolean {
-        finish()
         val next = page(page, dir)
-        if (next == null) {
-            pager = animate(0f, dir * width * 0.2f, 110, { pull = it; place() }) { letGo() }
-            return false
-        }
-        release(next)
-        return true
+        // The side it turns towards goes first
+        anchor = page * columns + if (dir > 0) 0 else columns - 1
+        columnsReady()
+        if (next == null) speed.indices.forEach { speed[it] = dir * width * 1.1f }
+        release(next ?: page)
+        return next != null
     }
 
     fun toFirstPage() {
-        finish()
-        if (page != 0) release(0)
+        if (page == 0) return
+        anchor = page * columns + columns - 1
+        release(0)
     }
 
-    /** Lets go of everything: both pages fly by, whatever the distance between them. */
     private fun release(to: Int) {
-        pager?.cancel()
-        from = page
         page = to
-        spring = 1f
-        val total = FLIGHT + STEP * (2 * columns - 1)
-        clockMs = 0f
-        pager = animate(0f, total, total.toLong(), { clockMs = it; place() }) { rest(to); place() }
-            .apply { interpolator = LinearInterpolator() }
+        pulled = false; pull = 0f
+        if (ValueAnimator.areAnimatorsEnabled()) keepMoving() else { rest(to); place() }
     }
 
-    /** Not pulled far enough: back in place with a small swing. */
-    private fun letGo() {
-        pager?.cancel()
-        if (pull == 0f) return
-        pager = animate(0f, 1f, 300, { spring = exp(-3.5f * it) * cos(2.5 * PI * it).toFloat(); place() }) { rest(page); place() }
-            .apply { interpolator = LinearInterpolator() }
+    /** The finger takes hold of the strip, even in full flight. */
+    private fun grab(x: Float) {
+        columnsReady()
+        val col = floor((x - margin + gap / 2f) / (size + gap)).toInt().coerceIn(0, columns - 1)
+        // The page on screen, not the one it was heading for
+        val shown = Math.round(scroll[page * columns + col] / width).coerceIn(0, pages - 1)
+        anchor = shown * columns + col
+        caught = scroll[anchor] - page * width
+        pull = caught
+        pulled = true
+    }
+
+    private fun pullTo(distance: Float) {
+        pull = (caught + distance).coerceIn(-width.toFloat(), width.toFloat())
+        keepMoving()
+    }
+
+    private fun letGo(vx: Float) {
+        val flick = abs(vx) > context.dp(300f)
+        val dir = if (flick) -sign(vx) else sign(pull)
+        // A flick back towards the current page only cancels
+        val turns = if (flick) pull * dir > 0 || caught != 0f else abs(pull) > width * 0.25f
+        val next = if (turns) page(page, dir.toInt()) else null
+        if (next != null) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        release(next ?: page)
     }
 
     // ---- Touch ----------------------------------------------------------------------------
@@ -422,9 +450,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         if (abs(dx) > slop && abs(dx) > abs(dy)) {
             mode = Mode.PAGE
             downX = e.x
-            // Quick successive swipes: the previous turn is over
-            finish()
-            spring = 1f
+            grab(e.x)
         } else if (-dy > slop && -dy > abs(dx)) {
             mode = Mode.SEARCH
             downY = e.y
@@ -443,16 +469,7 @@ class HomeView(c: Context) : ViewGroup(c) {
             MotionEvent.ACTION_MOVE -> {
                 decide(e)
                 when (mode) {
-                    Mode.PAGE -> {
-                        pull = downX - e.x
-                        place()
-                        // Pulled as far as it goes: it slips out of your fingers
-                        if (abs(pull) > width * 0.42f) page(page, sign(pull).toInt())?.let {
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            mode = Mode.DONE
-                            release(it)
-                        }
-                    }
+                    Mode.PAGE -> pullTo(downX - e.x)
                     Mode.SEARCH -> listener?.searchDrag(max(0f, downY - e.y))
                     Mode.DRAG -> dragTo(e.x, e.y)
                     Mode.NONE, Mode.DONE -> {}
@@ -466,13 +483,7 @@ class HomeView(c: Context) : ViewGroup(c) {
                 val done = mode
                 mode = Mode.NONE
                 when (done) {
-                    Mode.PAGE -> {
-                        val dir = sign(pull)
-                        val speed = -vx * dir
-                        val next = page(page, dir.toInt())
-                        val enough = speed > context.dp(300f) || (abs(pull) > width * 0.16f && speed > -context.dp(150f))
-                        if (next != null && enough && e.actionMasked == MotionEvent.ACTION_UP) release(next) else letGo()
-                    }
+                    Mode.PAGE -> if (e.actionMasked == MotionEvent.ACTION_UP) letGo(vx) else release(page)
                     Mode.SEARCH -> listener?.searchRelease(max(0f, downY - e.y), vy)
                     Mode.DRAG -> drop()
                     Mode.NONE, Mode.DONE -> endDrag()
@@ -505,11 +516,11 @@ class HomeView(c: Context) : ViewGroup(c) {
         lastX = x; lastY = y
         t.translationX = x - grabX
         t.translationY = y - grabY
-        t.stretch(0f, 0f)
+        t.pose(0f)
         if (edge() == 0) removeCallbacks(flipEdge)
         else if (wasEdge == 0 || !flipPending) { flipPending = true; removeCallbacks(flipEdge); postDelayed(flipEdge, 450) }
         if (edge() == 0) flipPending = false
-        if (pager?.isRunning != true && edge() == 0) reorder(t, false)
+        if (!ticking && edge() == 0) reorder(t, false)
     }
 
     private var flipPending = false
@@ -564,7 +575,6 @@ class HomeView(c: Context) : ViewGroup(c) {
         t.gx = x; t.gy = y
         val empty = (1 until home.size).filter { home[it].isEmpty() }
         if (empty.isEmpty()) arrange(true) else {
-            finish()
             page -= empty.count { it <= page }
             home = home.filterIndexedTo(ArrayList()) { i, _ -> i !in empty }
             rest(page)
@@ -581,11 +591,14 @@ class HomeView(c: Context) : ViewGroup(c) {
     }
 
     private companion object {
-        /** Time one tile takes to cross the screen, and the delay between two columns. */
-        const val FLIGHT = 300f
-        const val STEP = 10f
-        /** Part of the flight during which the trailing side still holds on. */
-        const val HOLD = 0.3f
+        /** Seconds each column is late on the previous one while the finger leads. */
+        const val LAG = 0.007f
+        /** Springs, in radians per second: the column let go of, what each next one loses, the least. */
+        const val QUICKEST = 25f
+        const val CASCADE = 1.3f
+        const val SLOWEST = 15f
+        /** Damping. Under 1 it swings: here by about 2%. */
+        const val SWING = 0.78f
     }
 
     // ---- Accessibility --------------------------------------------------------------------

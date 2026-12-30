@@ -14,7 +14,6 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.graphics.drawable.ColorDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -65,10 +64,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     }
 
     override fun onCreate(state: Bundle?) {
-        prefs = Prefs(this)
-        // Has to be known before the window exists: see applySkin
-        if (prefs.wallpaper) setTheme(R.style.RawOs_Wallpaper)
         super.onCreate(state)
+        prefs = Prefs(this)
         Skin.load(this)
 
         home = HomeView(this).also { it.listener = this }
@@ -122,13 +119,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             prefs.placed = prefs.placed.without(); prefs.dock = prefs.dock.without()
         }
         apps.start()
-        if (state?.getBoolean("settings") == true) root.post(::settings)
     }
-
-    /** Set while the window is being replaced from the settings panel. */
-    private var replaced = false
-
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("settings", replaced) }
 
     override fun onDestroy() {
         if (Spotify.owner === this) { Spotify.onChange = {}; Spotify.owner = null }
@@ -186,10 +177,9 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private fun applySkin() {
         Skin.dark = prefs.dark
         Skin.wallpaper = prefs.wallpaper
-        // The rest of the wallpaper setting is in the theme: a window that is already on screen
-        // keeps an opaque surface, where nothing erases the previous frame
+        // The window always lets the wallpaper through, as the manifest says: the system does not
+        // follow a window that changes its mind. The raw background is painted over it.
         root.setBackgroundColor(if (prefs.wallpaper) Skin.scrim else Skin.bg)
-        if (!prefs.wallpaper) window.setBackgroundDrawable(ColorDrawable(Skin.bg))
         var ui = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         if (!Skin.dark) ui = ui or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.decorView.systemUiVisibility = ui
@@ -224,7 +214,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         if (this.tile == tile) return
         this.tile = tile
         // Called during layout: leave it before touching other views
-        root.post { search.setTile(tile, home.columns, gap, home.margin); apps.load(tile, prefs.color) }
+        root.post { search.setTile(tile, home.columns, gap, home.margin); apps.load(tile, prefs.color, prefs.dark) }
     }
 
     private fun appsLoaded(list: List<App>) {
@@ -448,9 +438,9 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         for (s in finder.sources().filter { it.linked }) {
             rows += Sheet.Row(getString(s.label), { getString(if (finder.has(s)) R.string.connected else R.string.connect) }, closes = false) { allow(s) }
         }
-        rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin() }
-        rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it) }
-        rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; replaced = true; recreate() }
+        rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin(); if (prefs.color) apps.load(tile, true, it) }
+        rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it, prefs.dark) }
+        rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; applySkin() }
         rows += toggle(R.string.set_boot, R.string.on, R.string.off, { prefs.boot }) { prefs.boot = it }
         rows += toggle(R.string.set_sound, R.string.on, R.string.off, { prefs.sound }) { prefs.sound = it; if (it) chime.play() }
         if (gyro != null) rows += toggle(R.string.set_tilt, R.string.on, R.string.off, { prefs.tilt }) { prefs.tilt = it; listen() }

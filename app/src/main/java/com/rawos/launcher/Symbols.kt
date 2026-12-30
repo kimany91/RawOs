@@ -55,11 +55,13 @@ enum class Symbol(val drawable: Int, val color: Int, words: String) {
         private val maker = Regex(
             "(com\\.(samsung|sec|miui|xiaomi|mi|huawei|hihonor|oneplus|oppo|coloros|heytap|vivo|realme|motorola|sony|sonymobile|sonyericsson|asus|lge|htc|transsion|nothing|tcl|zte|lenovo|nokia|hmdglobal|fairphone|android)|org\\.(lineageos|codeaurora)|net\\.oneplus)\\..*",
         )
+        /** Google makes some of the basic apps too. Its other apps have a brand. */
+        private val google = Regex("com\\.google\\.android\\.(calendar|dialer|contacts|deskclock|calculator|googlecamera|apps\\.(messaging|weather|recorder))")
 
         fun of(c: ComponentName): Symbol? {
             val pkg = c.packageName.lowercase()
             // Chrome and the Play Store have good logos of their own
-            if (!maker.matches(pkg) || pkg == "com.android.chrome" || pkg == "com.android.vending") return null
+            if (!maker.matches(pkg) && !google.matches(pkg) || pkg == "com.android.chrome" || pkg == "com.android.vending") return null
             // One package can hold two apps, such as phone and contacts
             val activity = "." + c.className.lowercase().substringAfterLast('.')
             return entries.firstOrNull { it === PHONE && it.pattern.containsMatchIn(activity) } ?: entries.firstOrNull { it.pattern.containsMatchIn(pkg) }

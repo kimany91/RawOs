@@ -21,7 +21,7 @@ object Skin {
     val dim get() = if (dark) 0xFF97979A.toInt() else 0xFF5E5E5C.toInt()
     /** Letters that match a search: red, light enough to read. */
     val mark get() = if (dark) 0xFFFF5257.toInt() else 0xFFC4121A.toInt()
-    val scrim get() = if (dark) 0x66000000 else 0x59E4E4E1
+    val scrim get() = if (dark) 0x33000000 else 0x33E4E4E1
 
     lateinit var dots: Typeface
     lateinit var mono: Typeface

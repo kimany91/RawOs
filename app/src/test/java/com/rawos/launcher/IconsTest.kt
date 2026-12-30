@@ -110,8 +110,34 @@ class IconsTest : OnPhone() {
             for (y in 0 until 200) for (x in 0 until 200) if (Color.red(b.getPixel(x, y)) > 200 && Color.green(b.getPixel(x, y)) > 200) { a = minOf(a, x, y); z = maxOf(z, x, y) }
             val size = (z - a + 1) / 200f
             if (size !in 0.48f..0.64f) problems += "$ground/$pack/$r logo is $size"
+
+            // Same icon with the dark theme: the coloured background is gone, its colour went to the logo
+            val night = Icons.render(d, 200, true, true).bitmap
+            val rim = (0 until 200).flatMap { listOf(night.getPixel(it, 0), night.getPixel(0, it), night.getPixel(it, 199), night.getPixel(199, it)) }.toSet()
+            if (rim.any { Math.abs(Color.red(it) - 0x16) > 3 || Math.abs(Color.green(it) - 0x16) > 3 || Math.abs(Color.blue(it) - 0x17) > 3 }) problems += "$ground/$pack/$r is not dark: ${rim.map(Integer::toHexString).take(4)}"
+            a = 200; z = 0
+            for (y in 0 until 200) for (x in 0 until 200) if (Color.luminance(night.getPixel(x, y)) > 0.05f) { a = minOf(a, x, y); z = maxOf(z, x, y) }
+            val dark = (z - a + 1) / 200f
+            if (Math.abs(dark - size) > 0.04f) problems += "$ground/$pack/$r logo is $dark in the dark, $size otherwise"
         }
         assertEquals(emptyList<String>(), problems)
+    }
+
+    private val NIGHT = 0xFF161617.toInt()
+
+    @Test fun `with the dark theme logos stay readable and pictures stay whole`() {
+        fun center(back: Int, logo: Int) = Icons.render(AdaptiveIconDrawable(ColorDrawable(back), layer { it.color = logo; drawCircle(162f, 162f, 50f, it) }), 200, true, true).bitmap.run {
+            assertEquals("plate for ${Integer.toHexString(back)}", NIGHT, getPixel(3, 3)); getPixel(100, 100)
+        }
+        assertTrue("black turns light", Color.luminance(center(Color.WHITE, Color.BLACK)) > 0.5f)
+        assertTrue("white on black stays", Color.luminance(center(Color.BLACK, Color.WHITE)) > 0.9f)
+        center(Color.WHITE, 0xFFEA4335.toInt()).let { assertTrue(Integer.toHexString(it), Color.red(it) > 200 && Color.green(it) < 110) }
+        center(0xFF1DB954.toInt(), Color.WHITE).let { assertTrue("white on green is green " + Integer.toHexString(it), Color.green(it) > 150 && Color.red(it) < 100) }
+        center(Color.WHITE, 0xFF000080.toInt()).let { assertTrue("navy is lighter, still blue " + Integer.toHexString(it), Color.blue(it) > 200 && Color.blue(it) - Color.red(it) > 80) }
+
+        val r = java.util.Random(4)
+        val photo = layer { for (y in 0 until 9) for (x in 0 until 9) { it.color = Color.rgb(r.nextInt(256), r.nextInt(256), r.nextInt(256)); drawRect(x * 36f, y * 36f, x * 36f + 36, y * 36f + 36, it) } }
+        assertTrue(Icons.render(photo, 200, true, true).bitmap.sameAs(Icons.render(photo, 200, true).bitmap))
     }
 
     /** Bounds of what is not [back], as a share of the frame. */
@@ -146,7 +172,8 @@ class IconsTest : OnPhone() {
             "com.sec.android.app.clockpackage/.ClockPackage" to Symbol.CLOCK, "com.sec.android.app.popupcalculator/.Calculator" to Symbol.CALCULATOR, "com.sec.android.app.myfiles/.external.ui.MainActivity" to Symbol.FILES,
             "com.sec.android.app.sbrowser/.SBrowserMainActivity" to Symbol.BROWSER, "com.android.settings/.Settings" to Symbol.SETTINGS, "com.sec.android.daemonapp/.home.WeatherActivity" to Symbol.WEATHER,
             "com.samsung.android.app.notes/.memolist.MemoListActivity" to Symbol.NOTES, "com.sec.android.app.voicenote/.main.VNMainActivity" to Symbol.VOICE, "com.miui.gallery/.activity.HomePageActivity" to Symbol.GALLERY,
-            "com.oneplus.deskclock/.DeskClock" to Symbol.CLOCK, "com.sec.android.app.samsungapps/.SamsungAppsMainActivity" to Symbol.STORE, "com.samsung.android.email.provider/com.samsung.android.email.ui.activity.MessageListXL" to Symbol.MAIL,
+            "com.oneplus.deskclock/.DeskClock" to Symbol.CLOCK, "com.sec.android.app.samsungapps/.SamsungAppsMainActivity" to Symbol.STORE, "com.google.android.calendar/com.android.calendar.AllInOneActivity" to Symbol.CALENDAR, "com.google.android.dialer/.extensions.GoogleDialtactsActivity" to Symbol.PHONE, "com.google.android.apps.messaging/.ui.ConversationListActivity" to Symbol.MESSAGES,
+            "com.samsung.android.email.provider/com.samsung.android.email.ui.activity.MessageListXL" to Symbol.MAIL,
         )
         assertEquals(basic, basic.mapValues { of(it.key) })
         for (s in listOf("com.google.android.gm/.ConversationListActivityGmail", "com.instagram.android/.activity.MainTabActivity", "com.android.vending/.AssetBrowserActivity", "com.android.chrome/com.google.android.apps.chrome.Main", "com.spotify.music/.MainActivity", "org.telegram.messenger/.DefaultIcon"))

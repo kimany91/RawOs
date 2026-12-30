@@ -123,12 +123,11 @@ abstract class OnPhone {
         fun build(): LauncherActivityInfo {
             shadowOf(c.packageManager).addOrUpdateActivity(info)
             shadowOf(c.packageManager).addDrawableResolution(info.packageName, info.icon, icon)
-            val internal = ReflectionHelpers.callConstructor(
-                Class.forName("android.content.pm.LauncherActivityInfoInternal"),
-                ClassParameter.from(ActivityInfo::class.java, info),
-                ClassParameter.from(Class.forName("android.content.pm.IncrementalStatesInfo"), null),
-                ClassParameter.from(android.os.UserHandle::class.java, Process.myUserHandle()),
-            )
+            // Its parameters change with each version of Android
+            val internal = Class.forName("android.content.pm.LauncherActivityInfoInternal").declaredConstructors.first { it.parameterTypes.firstOrNull() == ActivityInfo::class.java }.run {
+                isAccessible = true
+                newInstance(*parameterTypes.map { t -> when (t) { ActivityInfo::class.java -> info; android.os.UserHandle::class.java -> Process.myUserHandle(); Boolean::class.javaPrimitiveType -> false; else -> null } }.toTypedArray())
+            }
             return ReflectionHelpers.callConstructor(
                 LauncherActivityInfo::class.java,
                 ClassParameter.from(Context::class.java, c),

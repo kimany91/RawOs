@@ -63,6 +63,7 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
     @Volatile private var generation = 0
     private var size = 0
     private var color = false
+    private var dark = true
     /** Keys whose icons should be loaded before the others, in order. */
     var first: () -> List<String> = { emptyList() }
     var onRemoved: (String, UserHandle) -> Unit = { _, _ -> }
@@ -85,8 +86,9 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
 
     fun serial(u: UserHandle) = users.getSerialNumberForUser(u)
 
-    fun load(size: Int, color: Boolean) {
+    fun load(size: Int, color: Boolean, dark: Boolean = this.dark) {
         if (size <= 0) return
+        this.dark = dark
         this.size = size
         this.color = color
         val gen = ++generation
@@ -108,8 +110,8 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
                 if (gen != generation) return@execute
                 val icon = runCatching {
                     if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(R.drawable.ic_mono)!!, Color.WHITE, size, false)
-                    else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color) }
-                        ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color)
+                    else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color, dark) }
+                        ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color, dark)
                 }.getOrNull() ?: continue
                 main.post { app.icon = icon; if (gen == generation) onIcon(app) }
             }

@@ -18,8 +18,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A square frame drawn as a raised [Plate]. It can be pulled wider on either side, and
- * everything inside is stretched with it: this is the page turn animation.
+ * A square frame drawn as a raised [Plate].
  */
 abstract class FrameView(c: Context) : View(c) {
     /** Position inside the whole strip of pages, independent of scrolling. */
@@ -30,25 +29,24 @@ abstract class FrameView(c: Context) : View(c) {
     var page = 0
     var docked = false
 
-    /** The frame at rest. While the content is drawn, the canvas itself is stretched. */
     protected val frame = RectF()
-    private val real = RectF()
     protected val plate = Plate(c)
-    private var left = 0f
-    private var right = 0f
     var lifted = false
         set(v) { field = v; invalidate() }
 
     init { isHapticFeedbackEnabled = true }
 
-    fun stretch(l: Float, r: Float) {
-        if (l == left && r == right) return
-        left = l; right = r
-        invalidate()
+    /** Steps back as its page leaves: [away] is 0 in place and 1 a whole page further. */
+    fun pose(away: Float) {
+        pivotX = width / 2f
+        pivotY = frameHeight() / 2f
+        scaleX = 1 - 0.16f * away
+        scaleY = scaleX
+        alpha = 1 - 0.55f * away
     }
 
-    fun drawnLeft() = translationX + (width - frameWidth()) / 2 - left
-    fun drawnRight() = translationX + (width + frameWidth()) / 2 + right
+    fun drawnLeft() = translationX + (width - frameWidth()) / 2
+    fun drawnRight() = translationX + (width + frameWidth()) / 2
 
     protected abstract fun frameWidth(): Int
     protected abstract fun frameHeight(): Int
@@ -63,17 +61,14 @@ abstract class FrameView(c: Context) : View(c) {
         if (w <= 0 || h <= 0) return
         val x = ((width - w) / 2).toFloat()
         frame.set(x, 0f, x + w, h.toFloat())
-        real.set(x - left, 0f, x + w + right, h.toFloat())
-        plate.draw(canvas, real, fillColor(), isPressed)
+        plate.draw(canvas, frame, fillColor(), isPressed)
         val save = canvas.save()
         // Center the content on the plate, not on plate and base together
-        canvas.translate(x - left, plate.face.top - plate.depth / 2)
-        canvas.scale((w + left + right) / w, 1f)
-        canvas.translate(-x, 0f)
+        canvas.translate(0f, plate.face.top - plate.depth / 2)
         drawContent(canvas)
         canvas.restoreToCount(save)
         plate.outline(canvas, accent())
-        drawLabel(canvas, frame.centerX() + (right - left) / 2)
+        drawLabel(canvas, frame.centerX())
     }
 
     override fun drawableStateChanged() {

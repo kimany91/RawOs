@@ -2,7 +2,7 @@
 
 Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, un seul rouge.
 
-![Accueil, changement de page, recherche, lancement, thème clair](docs/apercu.png)
+![Accueil, changement de page, recherche, recherche Spotify, icônes en couleur](docs/apercu.png)
 
 (Aperçu produit par les tests, avec des apps factices.)
 
@@ -10,7 +10,7 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 
 | Geste | Effet |
 | --- | --- |
-| Glisser à gauche / à droite | Change de page, les apps restent accrochées et se tendent, puis tout lâche d'un coup vers la page suivante |
+| Glisser à gauche / à droite | Change de page : elle suit le doigt, puis les colonnes se mettent en place en cascade, chacune sur son ressort |
 | Tourner le téléphone d'un coup de poignet | Pareil, vers la droite = page suivante (si le téléphone a un gyroscope) |
 | Glisser vers le haut | Une flèche monte, le fond se floute et la flèche devient la barre de recherche |
 | Toucher une app | Le logo grossit depuis le centre (0,25 s), puis l'app |
@@ -75,7 +75,7 @@ Utiliser une clé privée avant toute publication sur un store.
 
 | Fichier | Rôle |
 | --- | --- |
-| `HomeView.kt` | Pages, étirement, dock, glisser-déposer |
+| `HomeView.kt` | Pages et leurs ressorts, dock, glisser-déposer |
 | `Frames.kt` | Cadres : apps, horloge, date, batterie |
 | `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt`, `Results.kt`, `Glyph.kt` | Recherche : panneau, cartes de résultats, pictogrammes |

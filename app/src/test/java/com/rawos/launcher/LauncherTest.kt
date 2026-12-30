@@ -267,6 +267,21 @@ class LauncherTest : OnPhone() {
         assertTrue("${sharp(before)} then ${sharp(after)}", sharp(after) * 10 < sharp(before))
     }
 
+    /**
+     * Android may lay the grid out at any time, even hidden: when a finger comes after a real
+     * keyboard, for one. It crashes if the list became shorter without a word.
+     */
+    @Test fun `the apps behind the results never change without the grid knowing`() {
+        activity.openSearch(); settle()
+        val grid = search.findViewsOfType<android.widget.GridView>().single()
+        val field = search.findViewsOfType<EditText>().first()
+        for (q in listOf("me", "xyz", "")) {
+            field.setText(q); settle()
+            assertEquals("'$q'", grid.count, grid.adapter.count)
+        }
+        assertEquals(names.size, grid.count)
+    }
+
     @Suppress("DEPRECATION")
     private fun keyboard(px: Int) = root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setSystemWindowInsets(android.graphics.Insets.of(0, 0, 0, px)).build())
 

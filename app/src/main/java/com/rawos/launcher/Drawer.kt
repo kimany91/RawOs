@@ -103,6 +103,7 @@ class Drawer(c: Context) : FrameLayout(c) {
         clipChildren = false
         // Takes the focus back from the name
         isFocusableInTouchMode = true
+        defaultFocusHighlightEnabled = false
         title.apply {
             typeface = Skin.dots; textSize = 24f; background = null; isSingleLine = true
             setPadding(0, 0, 0, 0)

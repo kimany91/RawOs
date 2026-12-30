@@ -238,7 +238,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         count.text = "%03d".format(if (chosen == null) shown.size else all.count(chosen))
         swap(empty, false)
         if (!everything) {
-            adapter.notifyDataSetChanged()
+            adapter.show(shown)
             grid.setSelection(0)
             sections = emptyList()
             finder.find("", all) { _, _ -> }
@@ -625,12 +625,15 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     }
 
     private inner class Tiles : BaseAdapter() {
-        override fun getCount() = shown.size
-        override fun getItem(i: Int) = shown[i]
+        /** Its own list: the grid may read it at any time, even hidden, and must be told of every change. */
+        private var apps = emptyList<App>()
+        fun show(list: List<App>) { apps = list; notifyDataSetChanged() }
+        override fun getCount() = apps.size
+        override fun getItem(i: Int) = apps[i]
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, old: View?, parent: ViewGroup): View {
             val v = old as TileView? ?: TileView(context, tile)
-            val a = shown[i]
+            val a = apps[i]
             v.size = tile
             if (v.app !== a) v.app = a
             val chosen = picked

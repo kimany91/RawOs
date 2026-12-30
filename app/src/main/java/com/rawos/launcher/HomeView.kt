@@ -564,9 +564,11 @@ class HomeView(c: Context) : ViewGroup(c) {
         val over = under(t)
         aim(over)
         if (over != null) { removeCallbacks(shift); slot = -1; return }
-        // Tiles make way only after a short stop, or none could ever be dropped on another
+        // Tiles make way only once the finger stops: slowing down towards one must not scare it off
         val s = slot(t)
-        if (s != slot) { slot = s; removeCallbacks(shift); postDelayed(shift, 130) }
+        if (s == slot && hypot(x - stopX, y - stopY) < context.dp(4f)) return
+        slot = s; stopX = x; stopY = y
+        removeCallbacks(shift); postDelayed(shift, 320)
     }
 
     /** The tile that would take the held one in. */
@@ -574,6 +576,8 @@ class HomeView(c: Context) : ViewGroup(c) {
     private var shrink = 1f
     private var shrinking: ValueAnimator? = null
     private var slot = -1
+    private var stopX = 0f
+    private var stopY = 0f
     private val shift = Runnable { if (mode == Mode.DRAG && into == null && !ticking) held?.let { reorder(it, false) } }
 
     private fun under(t: TileView): TileView? {
@@ -581,7 +585,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         val x = t.translationX + t.width / 2f; val y = t.translationY + size / 2f
         return tiles.values.firstOrNull {
             it !== t && it.visibility == VISIBLE && (it.docked || it.page == page) && (it.app?.folder?.apps?.size ?: 0) < Box.MOST &&
-                hypot(it.translationX + it.width / 2f - x, it.translationY + size / 2f - y) < size * 0.36f
+                hypot(it.translationX + it.width / 2f - x, it.translationY + size / 2f - y) < size * 0.44f
         }
     }
 

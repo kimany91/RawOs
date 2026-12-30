@@ -137,6 +137,25 @@ class DrawerTest : OnPhone() {
         assertEquals(names.size, (all + prefs.dock!!).toSet().size)
     }
 
+    @Test fun `a slow finger does not scare the target off, a still one between two makes room`() {
+        val n = visible()
+        val (x0, y0) = center(tile(n[1])); val (x1, y1) = center(tile(n[0]))
+        val down = SystemClock.uptimeMillis()
+        // 25 dp a second: four seconds to get there
+        touch(MotionEvent.ACTION_DOWN, x0, y0, down); run(700)
+        for (i in 1..120) { run(32); touch(MotionEvent.ACTION_MOVE, lerp(x0, x1, i / 120f), lerp(y0, y1, i / 120f), down) }
+        run(500)
+        assertEquals(n[0], tiles().first { it.swell == 1f }.app!!.label)
+        // Then stops halfway down the next column
+        val (x3, y3) = center(tile(n[3]))
+        touch(MotionEvent.ACTION_MOVE, x3 - 34, y3, down); run(200)
+        assertEquals("waits", x3, center(tile(n[3])).first, 1f)
+        run(500)
+        assertTrue("makes room", Math.abs(center(tile(n[3])).first - x3) > 40)
+        touch(MotionEvent.ACTION_UP, x3 - 34, y3, down); settle()
+        assertTrue(boxes().isEmpty())
+    }
+
     @Test fun `light and in colour`() {
         prefs.dark = false; prefs.color = true; launch()
         val n = visible(); make(n[0], n[1], n[2], n[3], n[4]); real("dr_light_home")

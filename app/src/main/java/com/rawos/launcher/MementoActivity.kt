@@ -98,6 +98,8 @@ class Memento(c: Context, private val prefs: Prefs, private var from: RectF?, pr
     private val rest get() = listOf(title, hopes, start, note)
 
     init {
+        // Arrived with a keyboard, the whole screen would turn grey
+        defaultFocusHighlightEnabled = false
         setWillNotDraw(false)
         isClickable = true // nothing goes through to the home screen
         // Drawn before the first layout: what it grows out of, as it was

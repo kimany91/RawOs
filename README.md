@@ -1,6 +1,6 @@
 # RawOs
 
-Launcher Android inspiré de Nothing OS, en plus carré. Monochrome, matrice de points, un seul rouge.
+Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, un seul rouge.
 
 ![Accueil, changement de page, recherche, lancement, thème clair](docs/apercu.png)
 
@@ -10,10 +10,10 @@ Launcher Android inspiré de Nothing OS, en plus carré. Monochrome, matrice de 
 
 | Geste | Effet |
 | --- | --- |
-| Glisser à gauche / à droite | Change de page, les cadres s'étirent puis redeviennent carrés |
+| Glisser à gauche / à droite | Change de page, les apps entières s'étirent puis reprennent leur forme |
 | Tourner le téléphone d'un coup de poignet | Pareil, vers la droite = page suivante (si le téléphone a un gyroscope) |
 | Glisser vers le haut | Ouvre la recherche |
-| Toucher une app | Animation façon cartouche, puis l'app |
+| Toucher une app | Le logo grossit depuis le centre (0,25 s), puis l'app |
 | Appui long sur une app | Menu ; en gardant le doigt et en bougeant, déplace l'app (dock compris) |
 | Appui long sur l'horloge ou un vide, ou app « RawOs » | Réglages |
 
@@ -41,6 +41,7 @@ Utiliser une clé privée avant toute publication sur un store.
 | --- | --- |
 | `HomeView.kt` | Pages, étirement, dock, glisser-déposer |
 | `Frames.kt` | Cadres : apps, horloge, date, batterie |
+| `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt` | Recherche |
 | `BootView.kt`, `Chime.kt` | Animation et son de lancement |
 | `Apps.kt` | Liste des apps, icônes redessinées pour remplir un carré |

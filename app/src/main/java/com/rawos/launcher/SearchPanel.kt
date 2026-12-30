@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -57,7 +58,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         visibility = GONE
         isClickable = true
         setWillNotDraw(false)
-        val m = c.dp(20)
+        val m = c.dp(26)
 
         val head = LinearLayout(c).apply { gravity = Gravity.BOTTOM }
         title.apply { setText(R.string.search); typeface = Skin.dots; textSize = 34f; includeFontPadding = false }
@@ -94,14 +95,12 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         val body = FrameLayout(c)
         grid.apply {
             adapter = this@SearchPanel.adapter
-            horizontalSpacing = c.dp(14)
-            verticalSpacing = c.dp(12)
+            verticalSpacing = c.dp(16)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             selector = android.graphics.drawable.ColorDrawable(0)
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(m, c.dp(18), m, c.dp(18))
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, state: Int) {
                     if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) keyboard(false)
@@ -131,8 +130,10 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         invalidate()
     }
 
-    fun setTile(size: Int, columns: Int) {
+    fun setTile(size: Int, columns: Int, gap: Int, margin: Int) {
         tile = size
+        val side = margin - gap / 2
+        grid.setPadding(side, context.dp(18), side, context.dp(18))
         grid.numColumns = columns
         adapter.notifyDataSetChanged()
     }
@@ -251,10 +252,12 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     // ---- Pieces ---------------------------------------------------------------------------
 
     private fun button(text: Int, action: () -> Unit) = object : TextView(context) {
-        private val p = Paint().apply { style = Paint.Style.STROKE; strokeWidth = context.dp(1f) }
+        private val area = RectF()
+        private val plate = Plate(context)
         override fun onDraw(canvas: Canvas) {
-            p.color = if (isPressed) Skin.RED else Skin.line
-            canvas.drawRect(0.5f, 0.5f, width - 1f, height - 1f, p)
+            area.set(0f, 0f, width.toFloat(), height.toFloat())
+            plate.draw(canvas, area, Skin.tile, isPressed)
+            plate.outline(canvas, false)
             super.onDraw(canvas)
         }
         override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
@@ -264,15 +267,13 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     }
 
     private class Box(c: Context) : FrameLayout(c) {
-        private val fill = Paint()
-        private val edge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = c.dp(1.5f) }
+        private val area = RectF()
+        private val plate = Plate(context)
         init { setWillNotDraw(false) }
         override fun onDraw(canvas: Canvas) {
-            fill.color = Skin.tile
-            edge.color = Skin.fg
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-            val h = edge.strokeWidth / 2
-            canvas.drawRect(h, h, width - h, height - h, edge)
+            area.set(0f, 0f, width.toFloat(), height.toFloat())
+            plate.draw(canvas, area, Skin.tile, false)
+            plate.outline(canvas, false)
         }
     }
 

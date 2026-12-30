@@ -19,7 +19,7 @@
     <string name="set_background">Fond</string>
     <string name="raw">RAW</string>
     <string name="wallpaper">FOND D’ÉCRAN</string>
-    <string name="set_boot">Animation cartouche</string>
+    <string name="set_boot">Animation d’ouverture</string>
     <string name="set_sound">Son au lancement</string>
     <string name="set_tilt">Tourner le tel = page</string>
     <string name="on">OUI</string>

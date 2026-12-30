@@ -18,6 +18,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -28,7 +29,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         fun menu(app: App)
         fun settings()
         fun arranged(home: List<App>, dock: List<App>)
-        fun sized(tile: Int)
+        fun sized(tile: Int, gap: Int)
         fun searchDrag(distance: Float)
         fun searchRelease(distance: Float, velocity: Float)
         fun openSearch()
@@ -39,8 +40,10 @@ class HomeView(c: Context) : ViewGroup(c) {
     // Grid
     var columns = 4; private set
     var size = 0; private set
-    val margin = c.dp(20)
-    val gap = c.dp(14)
+    val margin = c.dp(26)
+    /** Space between frames. Generous on purpose: this is the room they have to stretch. */
+    var gap = 0; private set
+    private val inner = c.dp(12)
     private val label = TileView.labelHeight(c)
     private var rowStep = 0f
     private var firstRow = 0f
@@ -134,22 +137,24 @@ class HomeView(c: Context) : ViewGroup(c) {
     private fun measureGrid() {
         if (width == 0 || height == 0) return
         columns = if (width / resources.displayMetrics.density >= 600) 7 else 4
-        size = (width - 2 * margin - (columns - 1) * gap) / columns
+        val room0 = width - 2 * margin
+        size = min(context.dp(58), (room0 - (columns - 1) * context.dp(16)) / columns)
+        gap = (room0 - columns * size) / (columns - 1)
         val cell = size + label
         dockTop = height - insetBottom - context.dp(18f) - size
         gridTop = insetTop + context.dp(16f)
         val room = dockTop - context.dp(38f) - gridTop
-        val block = 2 * size + gap + context.dp(18f)
-        val minGap = context.dp(6f)
+        val block = 2 * size + gap + context.dp(24f)
+        val minGap = context.dp(12f)
         rows = max(1, floor((room + minGap) / (cell + minGap)).toInt())
         rowsFirst = max(1, floor((room - block + minGap) / (cell + minGap)).toInt())
         // Share the spare height so both kinds of page breathe, within reason
         val spare = min(room - rows * cell, room - block - rowsFirst * cell)
-        rowStep = cell + (spare / max(1, rows - 1)).coerceIn(minGap, context.dp(18f))
+        rowStep = cell + (spare / max(1, rows - 1)).coerceIn(minGap, context.dp(26f))
         firstRow = gridTop + block
         for (t in tiles.values) t.size = size
         arrange(false)
-        listener?.sized(size)
+        listener?.sized(size, gap)
     }
 
     private fun capacityFirst() = columns * rowsFirst
@@ -163,11 +168,13 @@ class HomeView(c: Context) : ViewGroup(c) {
 
         fun put(v: FrameView, page: Int, col: Int, span: Int, y: Float) {
             v.col = col; v.span = span; v.docked = false
-            move(v, page * width + margin + col * step, y, animated)
+            // Tiles are as wide as their cell, widgets as wide as their frame
+            val x = margin + col * step - if (v is TileView) gap / 2f else 0f
+            move(v, page * width + x, y, animated)
         }
         put(clock, 0, 0, 2, gridTop)
         put(date, 0, 2, 2, gridTop)
-        put(battery, 0, 2, 2, gridTop + size + gap)
+        put(battery, 0, 2, 2, gridTop + clock().toFloat() - half())
 
         home.forEachIndexed { i, a ->
             val t = tiles[a] ?: return@forEachIndexed
@@ -182,7 +189,7 @@ class HomeView(c: Context) : ViewGroup(c) {
             val t = tiles[a] ?: return@forEachIndexed
             t.docked = true
             t.invalidate()
-            move(t, left + i * step, dockTop, animated)
+            move(t, left + i * step - gap / 2f, dockTop, animated)
         }
         if (scroll > pages - 1 && held == null) { pager?.cancel(); scroll = pages - 1f; origin = pages - 1 }
         place()
@@ -198,12 +205,14 @@ class HomeView(c: Context) : ViewGroup(c) {
     override fun onMeasure(w: Int, h: Int) {
         setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
         fun exact(n: Int) = MeasureSpec.makeMeasureSpec(max(0, n), MeasureSpec.EXACTLY)
-        val two = 2 * size + gap
-        clock.measure(exact(two), exact(two))
-        date.measure(exact(two), exact(size))
-        battery.measure(exact(two), exact(size))
-        for (t in tiles.values) t.measure(exact(size), exact(size + label.toInt()))
+        clock.measure(exact(clock()), exact(clock()))
+        date.measure(exact(clock()), exact(half()))
+        battery.measure(exact(clock()), exact(half()))
+        for (t in tiles.values) t.measure(exact(size + gap), exact(size + label.toInt()))
     }
+
+    private fun clock() = 2 * size + gap
+    private fun half() = (clock() - inner) / 2
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until childCount) getChildAt(i).run { layout(0, 0, measuredWidth, measuredHeight) }
@@ -214,7 +223,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     private fun place() {
         if (width == 0) return
         val travel = scroll - origin
-        val pull = abs(sin(PI * travel)).toFloat() * gap * 0.92f
+        val pull = abs(sin(PI * travel)).toFloat().pow(0.75f) * gap * 0.8f
         val seen = scroll.coerceIn(-0.06f, pages - 1 + 0.06f)
         for (i in 0 until childCount) {
             val v = getChildAt(i) as FrameView
@@ -224,7 +233,8 @@ class HomeView(c: Context) : ViewGroup(c) {
                 v.translationX = v.gx
             } else {
                 val x = v.gx - seen * width
-                v.visibility = if (x > -v.measuredWidth - gap && x < width + gap) VISIBLE else INVISIBLE
+                val side = if (v is TileView) gap / 2f else 0f
+                v.visibility = if (x + v.measuredWidth - side + pull > 0 && x + side - pull < width) VISIBLE else INVISIBLE
                 v.translationX = x
                 val from = v.col.toFloat() / max(1, columns - 1)
                 val to = (v.col + v.span - 1f) / max(1, columns - 1)
@@ -268,7 +278,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         val from = scroll
         if (from == target.toFloat()) { origin = target; place(); return }
         val far = abs(target - from)
-        pager = animate(from, target.toFloat(), (260 + 90 * min(far, 2f)).toLong(), { scroll = it; place() }) {
+        pager = animate(from, target.toFloat(), (300 + 90 * min(far, 2f)).toLong(), { scroll = it; place() }) {
             scroll = target.toFloat(); origin = target
             place()
         }
@@ -421,7 +431,7 @@ class HomeView(c: Context) : ViewGroup(c) {
 
     private fun reorder(t: TileView, dropping: Boolean) {
         val app = t.app ?: return
-        val cx = t.translationX + size / 2f
+        val cx = t.translationX + t.width / 2f
         val cy = t.translationY + size / 2f
         val step = (size + gap).toFloat()
 

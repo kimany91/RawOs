@@ -14,8 +14,8 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 
 /**
- * The cartridge boot: blank screen, the logo slides down in hard steps, stops, blinks, plays.
- * One moving thing, no easing, no fades.
+ * Handheld console boot: blank screen, the logo pops out of the centre, grows a little,
+ * a red square lights up, the app starts. About a quarter of a second in total.
  */
 class BootView(c: Context) : View(c) {
     private var app: App? = null
@@ -23,7 +23,7 @@ class BootView(c: Context) : View(c) {
     private var t = 0f
     private var run: ValueAnimator? = null
     private val sprite = Paint().apply { isFilterBitmap = false } // on by default since Android 10
-    private val text = TextPaint(Skin.text(Skin.dots, c.sp(26f), Paint.Align.CENTER))
+    private val text = TextPaint(Skin.text(Skin.dots, c.sp(22f), Paint.Align.CENTER))
     private val dot = Paint().apply { color = Skin.RED }
     private val dst = RectF()
 
@@ -61,33 +61,32 @@ class BootView(c: Context) : View(c) {
     override fun onDraw(canvas: Canvas) {
         val a = app ?: return
         canvas.drawColor(Skin.bg)
-        val px = context.dp(5f)
-        val side = Icon.SPRITE * px
-        val block = side + context.dp(52f)
-        val rest = (height - block) / 2
-        // Move by whole double pixels, like a tile scroll register
-        val step = px * 2
-        val left = (rest + block) * (1 - (t / LAND).coerceAtMost(1f))
-        val y = rest - Math.round(left / step) * step
+        val side = Icon.SPRITE * context.dp(3.6f)
+        val below = context.dp(38f)
         val x = (width - side) / 2f
+        val y = (height - side - below) / 2f
 
+        val k = (t / LAND).coerceAtMost(1f)
+        val grow = lerp(0.5f, 1f, 1 - (1 - k) * (1 - k) * (1 - k))
+        val save = canvas.save()
+        canvas.scale(grow, grow, width / 2f, height / 2f)
         a.icon?.let {
             dst.set(x, y, x + side, y + side)
             canvas.drawBitmap(it.sprite, null, dst, sprite)
         }
         text.color = Skin.fg
-        canvas.drawText(name, width / 2f, y + side + context.dp(44f), text)
-
-        // The little mark that lights up once the logo has landed
+        val base = y + side + below
+        canvas.drawText(name, width / 2f, base, text)
         if (t >= LAND) {
-            val w = text.measureText(name)
             val q = context.dp(5f)
-            canvas.drawRect(width / 2f + w / 2 + q, y + side + context.dp(44f) - q, width / 2f + w / 2 + 2 * q, y + side + context.dp(44f), dot)
+            val end = width / 2f + text.measureText(name) / 2
+            canvas.drawRect(end + q, base - q, end + 2 * q, base, dot)
         }
+        canvas.restoreToCount(save)
     }
 
     private companion object {
-        const val TOTAL = 640L
-        const val LAND = 0.68f
+        const val TOTAL = 250L
+        const val LAND = 0.72f
     }
 }

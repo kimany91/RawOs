@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -28,13 +31,15 @@ class App(val key: String, val label: String, val component: ComponentName, val 
 
 /** [mask] icons are alpha only and tinted when drawn; colour icons fill the frame with [edge]. */
 class Icon(val bitmap: Bitmap, val mask: Boolean, val edge: Int) {
+    val shader by lazy { BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+
     /** Low resolution version with four shades, as on a cartridge boot screen. */
     val sprite: Bitmap by lazy {
         val n = SPRITE
         val big = Bitmap.createBitmap(n * 4, n * 4, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }
         // Glyphs have wide margins: crop them so the logo reads from afar
-        val cut = if (mask) bitmap.width / 8 else 0
+        val cut = if (mask) bitmap.width * 21 / 100 else 0
         val area = Rect(cut, cut, bitmap.width - cut, bitmap.height - cut)
         Canvas(big).drawBitmap(bitmap, area, Rect(0, 0, n * 4, n * 4), paint)
         val src = IntArray(n * 4 * n * 4)
@@ -63,6 +68,8 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
     @Volatile private var generation = 0
     private var size = 0
     private var color = false
+    /** Keys whose icons should be loaded before the others, in order. */
+    var first: () -> List<String> = { emptyList() }
     var onRemoved: (String, UserHandle) -> Unit = { _, _ -> }
 
     private val callback = object : LauncherApps.Callback() {
@@ -100,7 +107,9 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
                 ) to it
             }.sortedWith { a, b -> collator.compare(a.first.label, b.first.label) }
             main.post { if (gen == generation) onChange(apps.map { it.first }) }
-            for ((app, info) in apps) {
+            // What you see first gets its icon first
+            val rank = first().withIndex().associate { it.value to it.index }
+            for ((app, info) in apps.sortedBy { rank[it.first.key] ?: Int.MAX_VALUE }) {
                 if (gen != generation) return@execute
                 val icon = runCatching { Icons.render(info.getIcon(0), size, color) }.getOrNull() ?: continue
                 main.post { app.icon = icon; if (gen == generation) onIcon(app) }
@@ -112,43 +121,84 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
 object Icons {
     fun render(d: Drawable, size: Int, color: Boolean): Icon {
         val adaptive = d as? AdaptiveIconDrawable
+        // Work larger than the frame: glyphs are resized afterwards
+        val n = if (color) size else size * 3 / 2
+        val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(b)
         if (!color && adaptive != null && Build.VERSION.SDK_INT >= 33) {
             adaptive.monochrome?.let { glyph ->
-                val b = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8)
                 glyph.mutate().setTint(Color.WHITE)
-                bleed(glyph, size).draw(Canvas(b))
-                return Icon(b, true, 0)
+                bleed(glyph, n, 72).draw(canvas)
+                return Icon(balance(b, size), true, 0)
             }
         }
-        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(b)
+        val px = IntArray(n * n)
+        fun read() = b.getPixels(px, 0, n, 0, 0, n, n)
         if (adaptive != null) {
             // Draw the raw layers: no round mask, the frame itself is the shape.
-            adaptive.background?.let { bleed(it, size).draw(canvas) }
-            adaptive.foreground?.let { bleed(it, size).draw(canvas) }
+            // In colour, show more of the background so that the glyph gets smaller.
+            val seen = if (color) 98 else 72
+            adaptive.background?.let { bleed(it, n, seen).draw(canvas) }
+            adaptive.foreground?.let { bleed(it, n, seen).draw(canvas) }
         } else {
-            val m = (size * 0.17f).toInt()
-            d.setBounds(m, m, size - m, size - m)
+            val m = (n * 0.22f).toInt()
+            d.setBounds(m, m, n - m, n - m)
             d.draw(canvas)
         }
-        val px = IntArray(size * size)
-        b.getPixels(px, 0, size, 0, 0, size, size)
-        val edge = edgeColor(px, size)
+        read()
+        val edge = edgeColor(px, n)
         if (color) return Icon(b, false, edge)
-        if (edge != 0) return Icon(toMask(px, size, edge), true, 0)
-        val plate = plateColor(px, size)
+        if (edge != 0) return Icon(balance(toMask(px, n, edge), size), true, 0)
+        val plate = plateColor(px, n)
         if (plate != 0) {
-            // The plate disappears, so let its glyph use the whole frame
+            // The plate disappears: draw its glyph as large as possible to keep it sharp
             b.eraseColor(0)
-            d.setBounds(0, 0, size, size)
+            d.setBounds(0, 0, n, n)
             d.draw(canvas)
-            b.getPixels(px, 0, size, 0, 0, size, size)
+            read()
         }
-        return Icon(toMask(px, size, plate), true, 0)
+        return Icon(balance(toMask(px, n, plate), size), true, 0)
     }
 
-    /** Adaptive layers are 108dp for 72dp visible, so they overflow by a quarter on each side. */
-    private fun bleed(d: Drawable, size: Int) = d.apply { setBounds(-size / 4, -size / 4, size + size / 4, size + size / 4) }
+    /** Adaptive layers are 108dp wide; [seen] is how much of that fits in the frame. */
+    private fun bleed(d: Drawable, size: Int, seen: Int): Drawable {
+        val out = Math.round(size * (108f / seen - 1) / 2)
+        return d.apply { setBounds(-out, -out, size + out, size + out) }
+    }
+
+    /**
+     * Crops the glyph and gives every app the same visual weight: airy glyphs take about
+     * half of the frame, solid blocks a little less.
+     */
+    private fun balance(src: Bitmap, size: Int): Bitmap {
+        val n = src.width
+        val px = IntArray(n * n)
+        src.getPixels(px, 0, n, 0, 0, n, n)
+        var x0 = n; var x1 = -1; var y0 = n; var y1 = -1
+        for (y in 0 until n) for (x in 0 until n) if (Color.alpha(px[y * n + x]) > 56) {
+            if (x < x0) x0 = x
+            if (x > x1) x1 = x
+            if (y < y0) y0 = y
+            if (y > y1) y1 = y
+        }
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8)
+        if (x1 < 0) return out
+        val w = x1 - x0 + 1
+        val h = y1 - y0 + 1
+        var ink = 0L
+        for (y in y0..y1) for (x in x0..x1) ink += Color.alpha(px[y * n + x])
+        val fill = ink / 255f / (w * h) * minOf(w, h) / max(w, h)
+        val scale = size * lerp(0.56f, 0.4f, fill) / max(w, h)
+        val dst = RectF(0f, 0f, w * scale, h * scale).apply { offset((size - width()) / 2, (size - height()) / 2) }
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        if (scale < 0.6f) {
+            // Halve first: one big reduction would leave jagged edges
+            val half = Bitmap.createScaledBitmap(src, n / 2, n / 2, true)
+            canvas.drawBitmap(half, Rect(x0 / 2, y0 / 2, (x1 + 1) / 2, (y1 + 1) / 2), dst, paint)
+        } else canvas.drawBitmap(src, Rect(x0, y0, x1 + 1, y1 + 1), dst, paint)
+        return out
+    }
 
     /** Median colour of the outline, or 0 when the icon does not fill the frame. */
     private fun edgeColor(px: IntArray, n: Int): Int {
@@ -206,12 +256,18 @@ object Icons {
                 Color.alpha(p) / 255f * (0.3f + 0.7f * Color.luminance(p or 0xFF000000.toInt()))
             }
         }
-        val top = v.sortedArray()[(v.size * 0.97f).toInt()].coerceAtLeast(0.08f)
+        // 97th percentile through a histogram: sorting every pixel of every app is slow
+        val count = IntArray(256)
+        for (x in v) count[(x * 255).toInt().coerceIn(0, 255)]++
+        var level = 255
+        var above = count[255]
+        while (level > 0 && above < v.size * 0.03f) above += count[--level]
+        val top = (level / 255f).coerceAtLeast(0.08f)
         val out = IntArray(px.size) {
             val t = (v[it] / top).coerceIn(0f, 1f)
-            val s = if (edge != 0) ((t - 0.12f) / 0.88f).coerceIn(0f, 1f) else t
+            val s = if (edge != 0) ((t - 0.2f) / 0.8f).coerceIn(0f, 1f) else t
             Color.argb((s * 255).toInt(), 255, 255, 255)
         }
-        return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888).run { extractAlpha().also { recycle() } }
+        return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
     }
 }

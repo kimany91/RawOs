@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.BatteryManager
@@ -17,8 +18,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A square frame that can be pulled wider on either side while its content stays centred
- * and undistorted. This is what gives the page turn its elastic look.
+ * A square frame drawn as a raised [Plate]. It can be pulled wider on either side, and
+ * everything inside is stretched with it: this is the page turn animation.
  */
 abstract class FrameView(c: Context) : View(c) {
     /** Position inside the whole strip of pages, independent of scrolling. */
@@ -28,9 +29,10 @@ abstract class FrameView(c: Context) : View(c) {
     var col = 0
     var docked = false
 
+    /** The frame at rest. While the content is drawn, the canvas itself is stretched. */
     protected val frame = RectF()
-    private val stroke = Paint().apply { style = Paint.Style.STROKE; strokeWidth = c.dp(1f) }
-    private val fill = Paint()
+    private val real = RectF()
+    protected val plate = Plate(c)
     private var left = 0f
     private var right = 0f
     var lifted = false
@@ -44,20 +46,29 @@ abstract class FrameView(c: Context) : View(c) {
         invalidate()
     }
 
-    protected abstract fun frameWidth(): Float
-    protected abstract fun frameHeight(): Float
+    protected abstract fun frameWidth(): Int
+    protected abstract fun frameHeight(): Int
     protected open fun fillColor() = Skin.tile
     protected abstract fun drawContent(canvas: Canvas)
+    protected open fun drawLabel(canvas: Canvas, center: Float) {}
 
     override fun onDraw(canvas: Canvas) {
-        val x = (width - frameWidth()) / 2f
-        frame.set(x - left, 0f, x + frameWidth() + right, frameHeight())
-        fill.color = fillColor()
-        canvas.drawRect(frame, fill)
+        val w = frameWidth()
+        val h = frameHeight()
+        if (w <= 0 || h <= 0) return
+        val x = ((width - w) / 2).toFloat()
+        frame.set(x, 0f, x + w, h.toFloat())
+        real.set(x - left, 0f, x + w + right, h.toFloat())
+        plate.draw(canvas, real, fillColor(), isPressed)
+        val save = canvas.save()
+        // Center the content on the plate, not on plate and base together
+        canvas.translate(x - left, plate.face.top - plate.depth / 2)
+        canvas.scale((w + left + right) / w, 1f)
+        canvas.translate(-x, 0f)
         drawContent(canvas)
-        stroke.color = if (isPressed || lifted) Skin.RED else Skin.line
-        val h = stroke.strokeWidth / 2
-        canvas.drawRect(frame.left + h, frame.top + h, frame.right - h, frame.bottom - h, stroke)
+        canvas.restoreToCount(save)
+        plate.outline(canvas, lifted)
+        drawLabel(canvas, frame.centerX() + (right - left) / 2)
     }
 
     override fun drawableStateChanged() {
@@ -66,7 +77,7 @@ abstract class FrameView(c: Context) : View(c) {
     }
 }
 
-/** One app: a perfectly square frame with its name underneath. */
+/** One app: a square frame with soft corners and its name underneath. The view is as wide as the grid cell. */
 class TileView(c: Context, var size: Int) : FrameView(c) {
     var app: App? = null
         set(v) { field = v; contentDescription = v?.label; ellipsized = null; invalidate() }
@@ -74,40 +85,52 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
         set(v) { field = v; invalidate() }
 
     private var ellipsized: String? = null
-    private val icon = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val icon = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val move = Matrix()
     private val text = TextPaint(Skin.text(Skin.mono, c.sp(9.5f), Paint.Align.CENTER))
-    private val dst = RectF()
 
     init { isClickable = true; isLongClickable = true }
 
-    override fun frameWidth() = size.toFloat()
-    override fun frameHeight() = size.toFloat()
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { ellipsized = null }
+    override fun frameWidth() = size
+    override fun frameHeight() = size
     override fun fillColor() = app?.icon?.takeIf { !it.mask && it.edge != 0 }?.edge ?: if (highlighted) Skin.fg else Skin.tile
 
     override fun drawContent(canvas: Canvas) {
-        val a = app ?: return
-        val i = a.icon
-        if (i != null) {
-            val x = frame.centerX() - size / 2f
-            dst.set(x, 0f, x + size, size.toFloat())
+        val i = app?.icon ?: return
+        if (i.mask) {
+            icon.shader = null
             icon.color = if (highlighted) Skin.bg else Skin.fg
-            canvas.drawBitmap(i.bitmap, null, dst, icon)
+            canvas.drawBitmap(i.bitmap, null, frame, icon)
+        } else {
+            // Colour icons cover the whole plate, so they need its corners too
+            move.setTranslate(frame.left, frame.top)
+            i.shader.setLocalMatrix(move)
+            icon.color = Skin.fg
+            icon.shader = i.shader
+            val m = plate.depth / 2
+            canvas.drawRoundRect(frame.left, m, frame.right, size - m, plate.radius, plate.radius, icon)
         }
+    }
+
+    override fun drawLabel(canvas: Canvas, center: Float) {
+        val a = app ?: return
         if (docked || lifted) return
-        val label = ellipsized ?: TextUtils.ellipsize(a.label, text, width.toFloat(), TextUtils.TruncateAt.END).toString().also { ellipsized = it }
+        val label = ellipsized
+            ?: TextUtils.ellipsize(a.label, text, width - context.dp(8f), TextUtils.TruncateAt.END).toString().also { ellipsized = it }
         text.color = if (highlighted) Skin.fg else Skin.dim
-        canvas.drawText(label, frame.centerX(), size + context.dp(15f), text)
+        canvas.drawText(label, center, size + context.dp(17f), text)
     }
 
     companion object {
-        fun labelHeight(c: Context) = c.dp(8f) + c.sp(12f)
+        fun labelHeight(c: Context) = c.dp(9f) + c.sp(12f)
     }
 }
 
 abstract class WidgetView(c: Context) : FrameView(c) {
     init { isClickable = true }
-    override fun frameWidth() = width.toFloat()
-    override fun frameHeight() = height.toFloat()
+    override fun frameWidth() = width
+    override fun frameHeight() = height
     open fun tick() = invalidate()
 }
 
@@ -121,16 +144,16 @@ class ClockWidget(c: Context) : WidgetView(c) {
     override fun drawContent(canvas: Canvas) {
         val now = Calendar.getInstance()
         val h = if (DateFormat.is24HourFormat(context)) now[Calendar.HOUR_OF_DAY] else now[Calendar.HOUR].let { if (it == 0) 12 else it }
-        digits.textSize = height * 0.44f
+        digits.textSize = height * 0.40f
         digits.color = Skin.fg
         val m = digits.fontMetrics
         val shift = -(m.ascent + m.descent) / 2
-        canvas.drawText("%02d".format(Locale.ROOT, h), frame.centerX(), height * 0.33f + shift, digits)
-        canvas.drawText("%02d".format(Locale.ROOT, now[Calendar.MINUTE]), frame.centerX(), height * 0.67f + shift, digits)
+        canvas.drawText("%02d".format(Locale.ROOT, h), frame.centerX(), height * 0.345f + shift, digits)
+        canvas.drawText("%02d".format(Locale.ROOT, now[Calendar.MINUTE]), frame.centerX(), height * 0.655f + shift, digits)
 
         val s = now[Calendar.SECOND]
         val q = context.dp(3f)
-        val pad = context.dp(8f)
+        val pad = context.dp(10f)
         val w = frame.width() - 2 * pad - q
         val t = height - 2 * pad - q
         for (i in 0 until 60) {

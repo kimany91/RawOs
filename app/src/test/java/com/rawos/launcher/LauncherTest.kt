@@ -243,10 +243,10 @@ class LauncherTest {
         t.performClick()
         var ms = 0
         while (started.isEmpty() && ms < 2000) {
-            if (ms % 128 == 0) shot("boot_${ms / 128}")
+            if (ms % 48 == 0) shot("boot_${ms / 48}")
             run(16); ms += 16
         }
-        assertTrue("took $ms ms", ms in 600..720)
+        assertTrue("took $ms ms", ms in 220..320)
         settle()
         assertFalse(boot.isRunning)
         assertEquals(listOf("app.n4"), started)
@@ -277,7 +277,7 @@ class LauncherTest {
     @Test fun `long press on nothing opens settings and themes apply`() {
         val y = (home.height / activity.resources.displayMetrics.density) - 5
         val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, 8f, y, down); run(700); touch(MotionEvent.ACTION_UP, 8f, y, down)
+        touch(MotionEvent.ACTION_DOWN, 3f, y, down); run(700); touch(MotionEvent.ACTION_UP, 3f, y, down)
         settle(); shot("settings")
         assertTrue(sheet.isOpen)
         val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup

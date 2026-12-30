@@ -90,6 +90,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         home.widgets[2].setOnClickListener { start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
 
         apps = Apps(this, ::appsLoaded) { home.iconReady(it); search.iconReady(it) }
+        apps.first = { prefs.dock.orEmpty() + prefs.home.orEmpty() }
         apps.onRemoved = { pkg, user ->
             val end = "#" + apps.serial(user)
             fun List<String>?.without() = this?.filterNot { it.startsWith("$pkg/") && it.endsWith(end) }
@@ -169,11 +170,11 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     // ---- Apps -----------------------------------------------------------------------------
 
-    override fun sized(tile: Int) {
+    override fun sized(tile: Int, gap: Int) {
         if (this.tile == tile) return
         this.tile = tile
         // Called during layout: leave it before touching other views
-        root.post { search.setTile(tile, home.columns); apps.load(tile, prefs.color) }
+        root.post { search.setTile(tile, home.columns, gap, home.margin); apps.load(tile, prefs.color) }
     }
 
     private fun appsLoaded(list: List<App>) {

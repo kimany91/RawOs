@@ -8,6 +8,12 @@
         <item name="android:windowContentTransitions">false</item>
     </style>
 
+    <style name="RawOs.Wallpaper">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+    </style>
+
     <style name="SearchInput">
         <item name="android:textCursorDrawable">@drawable/cursor</item>
         <item name="android:focusable">true</item>

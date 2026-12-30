@@ -106,7 +106,11 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
             val rank = first().withIndex().associate { it.value to it.index }
             for ((app, info) in apps.sortedBy { rank[it.first.key] ?: Int.MAX_VALUE }) {
                 if (gen != generation) return@execute
-                val icon = runCatching { Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color) }.getOrNull() ?: continue
+                val icon = runCatching {
+                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(R.drawable.ic_mono)!!, Color.WHITE, size, false)
+                    else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color) }
+                        ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color)
+                }.getOrNull() ?: continue
                 main.post { app.icon = icon; if (gen == generation) onIcon(app) }
             }
         }

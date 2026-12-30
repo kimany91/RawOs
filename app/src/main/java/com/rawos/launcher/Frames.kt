@@ -132,7 +132,9 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
         if (docked || lifted) return
         val label = ellipsized
             ?: TextUtils.ellipsize(a.label, text, width - context.dp(8f), TextUtils.TruncateAt.END).toString().also { ellipsized = it }
-        text.color = if (highlighted) Skin.fg else Skin.dim
+        text.color = if (highlighted || Skin.wallpaper) Skin.fg else Skin.dim
+        // Any picture can be behind the name
+        if (Skin.wallpaper) text.setShadowLayer(context.dp(3f), 0f, context.dp(0.5f), Skin.bg) else text.clearShadowLayer()
         val y = size + context.dp(17f)
         canvas.drawText(label, center, y, text)
         if (marks.isEmpty()) return

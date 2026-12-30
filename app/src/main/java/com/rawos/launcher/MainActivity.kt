@@ -6,11 +6,14 @@ import android.app.ActivityOptions
 import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.PixelFormat
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -30,6 +33,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.SplashScreen
+import kotlin.math.ceil
 
 class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var prefs: Prefs
@@ -40,6 +44,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var boot: BootView
     private lateinit var apps: Apps
     private lateinit var finder: Finder
+    private lateinit var spotify: Spotify
+    private lateinit var instagram: Instagram
     /** Search stays open while the user is away to allow a source. */
     private var allowing = false
     private val chime = Chime()
@@ -59,8 +65,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     }
 
     override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
         prefs = Prefs(this)
+        // Has to be known before the window exists: see applySkin
+        if (prefs.wallpaper) setTheme(R.style.RawOs_Wallpaper)
+        super.onCreate(state)
         Skin.load(this)
 
         home = HomeView(this).also { it.listener = this }
@@ -70,9 +78,17 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             onPick = { place(it, !isPlaced(it)) }
             onWeb = { start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, it), Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(it)))) }
             onStore = { start(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(it))), Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?c=apps&q=" + Uri.encode(it)))) }
-            onProgress = { home.alpha = 1 - 0.7f * it.coerceIn(0f, 1f) }
+            onMusic = { q ->
+                val u = Uri.parse("spotify:search:" + Uri.encode(q))
+                start(Intent(Intent.ACTION_VIEW, u).setPackage(Spotify.PACKAGE), Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + Uri.encode(q))))
+            }
+            onProgress = ::blur
         }
-        finder = Finder(this, { start(*it.toTypedArray()) }, ::settings)
+        spotify = Spotify(this)
+        instagram = Instagram(this)
+        Spotify.owner = this
+        Spotify.onChange = { runOnUiThread { finder.musicChanged(); search.sourcesChanged() } }
+        finder = Finder(this, spotify, instagram, { start(*it.toTypedArray()) }, ::settings)
         search.finder = finder
         search.logo = ::logo
         search.results.onHome = { start(*it.home.toTypedArray()) }
@@ -106,9 +122,16 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             prefs.placed = prefs.placed.without(); prefs.dock = prefs.dock.without()
         }
         apps.start()
+        if (state?.getBoolean("settings") == true) root.post(::settings)
     }
 
+    /** Set while the window is being replaced from the settings panel. */
+    private var replaced = false
+
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("settings", replaced) }
+
     override fun onDestroy() {
+        if (Spotify.owner === this) { Spotify.onChange = {}; Spotify.owner = null }
         apps.stop()
         finder.stop()
         search.results.stop()
@@ -140,6 +163,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     /** Home button while already at home. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Back from signing in, rather than the home button
+        if (intent.action != Intent.ACTION_MAIN) return
         boot.hide()
         sheet.close()
         if (search.isOpen) search.close() else home.toFirstPage()
@@ -161,16 +186,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private fun applySkin() {
         Skin.dark = prefs.dark
         Skin.wallpaper = prefs.wallpaper
-        if (prefs.wallpaper) {
-            window.setFormat(PixelFormat.TRANSLUCENT)
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            root.setBackgroundColor(Skin.scrim)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setBackgroundDrawable(ColorDrawable(Skin.bg))
-            root.setBackgroundColor(Skin.bg)
-        }
+        // The rest of the wallpaper setting is in the theme: a window that is already on screen
+        // keeps an opaque surface, where nothing erases the previous frame
+        root.setBackgroundColor(if (prefs.wallpaper) Skin.scrim else Skin.bg)
+        if (!prefs.wallpaper) window.setBackgroundDrawable(ColorDrawable(Skin.bg))
         var ui = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         if (!Skin.dark) ui = ui or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.decorView.systemUiVisibility = ui
@@ -178,6 +197,25 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         search.applySkin()
         for (i in 0 until home.childCount) home.getChildAt(i).invalidate()
         home.invalidate()
+    }
+
+    /** Blurs what is behind search. Before Android 12 there is only the veil. */
+    private fun blur(p: Float) {
+        home.scaleX = 1 - 0.05f * p
+        home.scaleY = home.scaleX
+        if (Build.VERSION.SDK_INT < 31) return
+        val r = dp(26f) * p
+        home.setRenderEffect(if (r < 1f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        // The wallpaper is not ours: ask the system, in a few steps because each one costs a layout
+        val whole = !prefs.wallpaper || windowManager.isCrossWindowBlurEnabled
+        if (search.blurred != whole) search.blurred = whole
+        if (!prefs.wallpaper) return
+        val behind = if (whole) dp(60) * ceil(p * 5).toInt() / 5 else 0
+        val a = window.attributes
+        if (a.blurBehindRadius == behind) return
+        a.blurBehindRadius = behind
+        a.flags = if (behind > 0) a.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND else a.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        window.attributes = a
     }
 
     // ---- Apps -----------------------------------------------------------------------------
@@ -191,6 +229,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     private fun appsLoaded(list: List<App>) {
         all = list
+        finder.installed = list.mapTo(HashSet()) { it.component.packageName }
         if (prefs.dock == null) prefs.dock = defaultDock(list)
         if (prefs.placed == null) prefs.placed = essentials(list)
         show()
@@ -253,7 +292,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun open(app: App, tile: View) {
         if (boot.isRunning) return
         if (app.component.packageName == packageName) { settings(); return }
-        if (search.isOpen) search.keyboard(false)
+        if (search.isOpen) { search.keyboard(false); finder.used(app.key) }
         if (!prefs.boot || !ValueAnimator.areAnimatorsEnabled()) { launch(app, tile); return }
         boot.play(app, onLand = { if (prefs.sound && audible()) chime.play() }) { launch(app, tile) }
     }
@@ -294,10 +333,62 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     /** Asks for one source, or for everything that is missing. */
     private fun allow(only: Finder.Source?) {
-        val wanted = finder.missing().filter { only == null || it == only }
+        if (only == Finder.Source.SPOTIFY) { linkSpotify(); return }
+        if (only == Finder.Source.INSTAGRAM) { linkInstagram(); return }
+        val wanted = finder.missing().filter { !it.linked && (only == null || it == only) }
         val screen = Finder.Source.FILES in wanted && Build.VERSION.SDK_INT >= 30
         val ask = wanted.filterNot { screen && it == Finder.Source.FILES }.flatMap { it.permissions.toList() }
         if (ask.isNotEmpty()) { filesNext = screen; requestPermissions(ask.toTypedArray(), 2) } else if (screen) allFiles()
+    }
+
+    /** Leaves for a page the user comes back from. */
+    private fun visit(vararg intents: Intent) { allowing = true; start(*intents) }
+
+    private fun linkInstagram() {
+        search.keyboard(false)
+        val rows = mutableListOf(
+            Sheet.Row(getString(R.string.ig_ask), { getString(R.string.open) }) { visit(Intent(Intent.ACTION_VIEW, Uri.parse(Instagram.EXPORT))) },
+            Sheet.Row(getString(R.string.ig_choose), { getString(R.string.choose) }, closes = true) {
+                allowing = true
+                @Suppress("DEPRECATION")
+                try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3) } catch (e: ActivityNotFoundException) { allowing = false }
+            },
+        )
+        if (instagram.people.isNotEmpty()) rows += Sheet.Row(getString(R.string.ig_count, instagram.people.size), { getString(R.string.leave) }, closes = true) { instagram.forget(); search.sourcesChanged() }
+        sheet.show(getString(R.string.src_instagram), rows, getString(R.string.ig_note))
+    }
+
+    private fun linkSpotify() {
+        search.keyboard(false)
+        val clip = getSystemService(ClipboardManager::class.java)
+        fun signIn() = visit(Intent(Intent.ACTION_VIEW, spotify.login()))
+        val rows = mutableListOf(
+            Sheet.Row(getString(R.string.sp_copy), { getString(R.string.do_copy) }) {
+                clip.setPrimaryClip(ClipData.newPlainText("RawOs", Spotify.REDIRECT))
+                Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+            },
+            Sheet.Row(getString(R.string.sp_create), { getString(R.string.open) }) { visit(Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard/create"))) },
+            Sheet.Row(getString(R.string.sp_paste), { getString(R.string.paste) }) {
+                val id = clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+                if (Spotify.isClient(id)) { spotify.client = id; sheet.close(); signIn() } else Toast.makeText(this, R.string.sp_bad, Toast.LENGTH_LONG).show()
+            },
+        )
+        if (spotify.client.isNotEmpty()) rows += Sheet.Row(getString(R.string.sp_sign), { getString(R.string.connect) }, closes = true) { signIn() }
+        if (spotify.connected) rows += Sheet.Row(getString(R.string.sp_leave), { getString(R.string.leave) }, closes = true) { spotify.forget(); finder.musicChanged(); search.sourcesChanged() }
+        sheet.show(getString(R.string.src_spotify), rows, getString(R.string.sp_note))
+    }
+
+    @Deprecated("Still the only callback available without a library")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        val file = data?.data
+        if (code != 3 || result != RESULT_OK || file == null) return
+        Thread {
+            val ok = try { contentResolver.openInputStream(file)?.use(instagram::import) == true } catch (e: Exception) { android.util.Log.w("RawOs", "export", e); false }
+            runOnUiThread {
+                Toast.makeText(this, if (ok) getString(R.string.ig_done, instagram.people.size) else getString(R.string.ig_failed), Toast.LENGTH_LONG).show()
+                if (ok) search.sourcesChanged()
+            }
+        }.start()
     }
 
     private var filesNext = false
@@ -349,13 +440,17 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         val rows = mutableListOf<Sheet.Row>()
         if (!isDefault()) rows += Sheet.Row(getString(R.string.set_default), { getString(R.string.choose) }, closes = true) { askDefault() }
         rows += Sheet.Row(getString(R.string.set_apps), { getString(R.string.choose) }, closes = true) { search.pick(::isPlaced) }
-        val open = Finder.Source.entries.size - finder.missing().size
-        rows += Sheet.Row(getString(R.string.src_ok), { "$open/${Finder.Source.entries.size}" }, closes = true) {
-            if (finder.missing().isEmpty()) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) else allow(null)
+        val asked = finder.sources().filterNot { it.linked }
+        val open = asked.count(finder::has)
+        rows += Sheet.Row(getString(R.string.src_ok), { "$open/${asked.size}" }, closes = true) {
+            if (open == asked.size) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) else allow(null)
+        }
+        for (s in finder.sources().filter { it.linked }) {
+            rows += Sheet.Row(getString(s.label), { getString(if (finder.has(s)) R.string.connected else R.string.connect) }, closes = false) { allow(s) }
         }
         rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin() }
         rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it) }
-        rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; applySkin() }
+        rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; replaced = true; recreate() }
         rows += toggle(R.string.set_boot, R.string.on, R.string.off, { prefs.boot }) { prefs.boot = it }
         rows += toggle(R.string.set_sound, R.string.on, R.string.off, { prefs.sound }) { prefs.sound = it; if (it) chime.play() }
         if (gyro != null) rows += toggle(R.string.set_tilt, R.string.on, R.string.off, { prefs.tilt }) { prefs.tilt = it; listen() }

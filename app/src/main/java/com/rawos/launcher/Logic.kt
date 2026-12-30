@@ -104,7 +104,7 @@ object Search {
     )
 
     /** Apps for a query: by name, then with a typo, by kind of app, and by package name. */
-    fun <T> apps(items: List<T>, query: String, name: (T) -> String, kind: (T) -> Int, pkg: (T) -> String): List<T> {
+    fun <T> apps(items: List<T>, query: String, name: (T) -> String, kind: (T) -> Int, pkg: (T) -> String, boost: (T) -> Float = { 0f }): List<T> {
         val q = normalize(query)
         if (q.isEmpty()) return items
         val found = items.map { a ->
@@ -116,7 +116,7 @@ object Search {
                 q.length >= 3 && pkg(a).split('.').any { it.startsWith(q) && it !in setOf("com", "android", "app", "apps", "mobile") } -> 6
                 else -> -1
             }
-        }.filter { it.second >= 0 }.sortedBy { it.second }
+        }.filter { it.second >= 0 }.sortedBy { it.second - boost(it.first) }
         return found.map { it.first }
     }
 

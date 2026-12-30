@@ -79,9 +79,11 @@ abstract class OnPhone {
         Prefs(c).placed = names.indices.map { "app.n$it/.Main#0" }.sortedBy { k -> Search.normalize(names[k.substring(5, k.indexOf('/')).toInt()]) }
         Prefs(c).dock = (0..3).map { "app.n$it/.Main#0" }
         c.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 76).putExtra(BatteryManager.EXTRA_SCALE, 100))
-        names.forEachIndexed { i, n -> shadowOf(launcher).addActivity(Process.myUserHandle(), fakeApp(c, i, n)) }
+        names.forEachIndexed { i, n -> shadowOf(launcher).addActivity(Process.myUserHandle(), fakeApp(c, i, n, extra[n] ?: "app.n$i")) }
         gyro = ShadowSensor.newInstance(Sensor.TYPE_GYROSCOPE)
         shadowOf(c.getSystemService(SensorManager::class.java)).addSensor(gyro)
+        // Tests never go online
+        Spotify.web = Web { url, _, _ -> throw java.io.IOException("offline: $url") }
         launch()
     }
 
@@ -105,10 +107,13 @@ abstract class OnPhone {
         control = null
     }
 
-    protected fun fakeApp(c: Context, i: Int, name: String): LauncherActivityInfo {
+    /** Real package names, for tests that need them. */
+    protected open val extra = emptyMap<String, String>()
+
+    protected fun fakeApp(c: Context, i: Int, name: String, pkg: String): LauncherActivityInfo {
         val info = ActivityInfo().apply {
-            packageName = "app.n$i"; this.name = "app.n$i.Main"; nonLocalizedLabel = name; icon = 1
-            applicationInfo = ApplicationInfo().apply { packageName = "app.n$i"; flags = 0 }
+            packageName = pkg; this.name = "$pkg.Main"; nonLocalizedLabel = name; icon = 1
+            applicationInfo = ApplicationInfo().apply { packageName = pkg; flags = 0 }
         }
         return FakeInfo(c, info, icon(c, i, name)).build()
     }
@@ -191,6 +196,15 @@ abstract class OnPhone {
         val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         Canvas(b).apply { drawColor(Color.BLACK); root.draw(this) }
         File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** What the graphics chip shows, blur included. Slower than [shot]. */
+    protected fun real(name: String): Bitmap {
+        val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        android.view.PixelCopy.request(activity.window, b, {}, android.os.Handler(Looper.getMainLooper()))
+        run(16)
+        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return b
     }
 
     protected fun tiles(v: ViewGroup = home) = (0 until v.childCount).map(v::getChildAt).filterIsInstance<TileView>()

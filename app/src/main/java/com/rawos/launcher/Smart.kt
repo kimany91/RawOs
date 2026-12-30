@@ -83,3 +83,33 @@ object Days {
         return if (day <= first.lengthOfMonth()) first.withDayOfMonth(day).let { it to it } else null
     }
 }
+
+/** Remembers what is opened from search, so that it comes first next time. Fades with time. */
+class Habits(saved: String) {
+    private class Mark(var score: Float, var day: Long)
+    private val marks = LinkedHashMap<String, Mark>()
+
+    init {
+        for (l in saved.split('\n')) {
+            val p = l.split('\t')
+            if (p.size == 3) marks[p[0]] = Mark(p[1].toFloatOrNull() ?: continue, p[2].toLongOrNull() ?: continue)
+        }
+    }
+
+    private fun now(m: Mark, day: Long) = m.score * 0.5f.pow((day - m.day).coerceAtLeast(0) / 14f)
+
+    fun used(key: String, day: Long) {
+        val k = key.replace('\t', ' ').replace('\n', ' ')
+        val m = marks.remove(k)
+        marks[k] = Mark((if (m == null) 0f else now(m, day)) + 1, day)
+        while (marks.size > 300) marks.remove(marks.keys.first())
+    }
+
+    /** From 0 to 1.6: enough to pass a slightly better match, not an unrelated one. */
+    fun boost(key: String, day: Long): Float {
+        val m = marks[key.replace('\t', ' ').replace('\n', ' ')] ?: return 0f
+        return (0.7f * kotlin.math.log2(1 + now(m, day))).coerceAtMost(1.6f)
+    }
+
+    fun save() = marks.entries.joinToString("\n") { "${it.key}\t${it.value.score}\t${it.value.day}" }
+}

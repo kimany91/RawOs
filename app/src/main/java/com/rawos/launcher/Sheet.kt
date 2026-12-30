@@ -37,7 +37,8 @@ class Sheet(c: Context) : FrameLayout(c) {
         panel.setPadding(0, 0, 0, bottom + context.dp(8))
     }
 
-    fun show(title: String, rows: List<Row>) {
+    /** [note] explains what the rows are for. */
+    fun show(title: String, rows: List<Row>, note: String? = null) {
         panel.removeAllViews()
         val m = context.dp(20)
         val head = TextView(context).apply {
@@ -45,11 +46,14 @@ class Sheet(c: Context) : FrameLayout(c) {
             ellipsize = TextUtils.TruncateAt.END; setPadding(m, m, m, context.dp(12))
         }
         panel.addView(head)
+        val text = TextView(context).apply { text = note; typeface = Skin.mono; textSize = 11.5f; setLineSpacing(0f, 1.35f); setPadding(m, 0, m, m) }
+        if (note != null) panel.addView(text)
         val views = rows.map { RowView(context, it) { if (it.closes) close(); it.action(); restyle() } }
         views.forEach { panel.addView(it, LinearLayout.LayoutParams(-1, context.dp(56))) }
         restyle = {
             panel.setBackgroundColor(Skin.tile)
             head.setTextColor(Skin.fg)
+            text.setTextColor(Skin.dim)
             views.forEach { it.bind() }
         }
         restyle()

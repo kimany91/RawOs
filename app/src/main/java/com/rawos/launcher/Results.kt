@@ -24,7 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.Executors
 
-/** Search results: one card per source, apps first. */
+/** Search results: one card per source, apps first. Cards are kept from one letter to the next. */
 class Results(c: Context) : ScrollView(c) {
     var tile = c.dp(70)
     var columns = 4
@@ -40,7 +40,7 @@ class Results(c: Context) : ScrollView(c) {
     /** Comes after the last card. */
     var footer: View? = null
 
-    private val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val column = Flow(c).apply { rowGap = c.dp(12); opens = true }
     private val pictures = Pictures(c)
     private var query = ""
     private val expanded = HashSet<String>()
@@ -57,13 +57,16 @@ class Results(c: Context) : ScrollView(c) {
         if (query != this.query) { expanded.clear(); scrollTo(0, 0) }
         this.query = query
         again = { show(query, apps, sections, missing) }
-        column.removeAllViews()
-        if (apps.isNotEmpty()) column.addView(apps(apps))
-        for (s in sections) column.addView(card(s))
-        if (missing.isNotEmpty()) column.addView(sources(missing))
-        footer?.let { column.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        for (i in 0 until column.childCount) (column.getChildAt(i).layoutParams as LinearLayout.LayoutParams).bottomMargin = context.dp(12)
+        val cards = ArrayList<Flow.Item>()
+        if (apps.isNotEmpty()) cards += Flow.Item("apps", make = { Card(context).apply { setPadding(context.dp(6), context.dp(16), context.dp(6), context.dp(8)) } }) { apps(it as Card, apps) }
+        for (s in sections) cards += Flow.Item(s.kind.name + s.title, make = { Card(context) }) { card(it as Card, s) }
+        if (missing.isNotEmpty()) cards += Flow.Item("sources", make = { Card(context) }) { sources(it as Card, missing) }
+        footer?.let { f -> cards += Flow.Item("footer", make = { f }) }
+        column.set(cards)
     }
+
+    /** The next results start from nothing. */
+    fun clear() { column.clear(); query = "" }
 
     fun iconReady(app: App) { each(column) { if (it is TileView && it.app === app || it is FaceView && it.isLogo) it.invalidate() } }
 
@@ -75,127 +78,134 @@ class Results(c: Context) : ScrollView(c) {
 
     // ---- Cards ----------------------------------------------------------------------------
 
-    private fun apps(apps: List<App>): View {
-        val card = Card(context)
-        card.setPadding(context.dp(6), context.dp(16), context.dp(6), context.dp(8))
-        for (row in apps.take(columns * 2).chunked(columns)) {
-            val line = LinearLayout(context)
-            for (i in 0 until columns) {
-                val a = row.getOrNull(i)
-                val v = if (a == null) View(context) else TileView(context, tile).apply {
+    private fun apps(card: Card, apps: List<App>) {
+        card.columns = columns
+        card.set(apps.take(columns * 2).map { a ->
+            Flow.Item(a.key, wide = false, make = {
+                TileView(context, tile).apply {
                     app = a
-                    marks = Search.marks(a.label, query)
-                    highlighted = a === apps.first()
-                    setOnClickListener { onOpen(a, this) }
+                    layoutParams = ViewGroup.LayoutParams(-1, tile + TileView.labelHeight(context).toInt() + context.dp(8))
                     setOnLongClickListener { onMenu(a); true }
                 }
-                line.addView(v, LinearLayout.LayoutParams(0, tile + TileView.labelHeight(context).toInt() + context.dp(8), 1f))
+            }) { v ->
+                (v as TileView).marks = Search.marks(a.label, query)
+                v.highlighted = a === apps.first()
+                v.setOnClickListener { onOpen(a, v) }
+                v.invalidate()
             }
-            card.addView(line)
-        }
-        return card
+        })
     }
 
-    private fun card(s: Section): View {
-        val card = Card(context)
+    private fun card(card: Card, s: Section) {
         val key = s.kind.name + s.title
         val open = key in expanded
-        val few = if (s.kind == Section.Kind.GALLERY) 3 else 4
+        val gallery = s.kind == Section.Kind.GALLERY
+        val few = if (gallery) 3 else 4
         val shown = if (open) s.hits else s.hits.take(few)
+        if (gallery) { card.columns = 3; card.gap = context.dp(10); card.rowGap = context.dp(10) }
 
-        val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = context.dp(48) }
-        logo(s)?.let { a ->
-            head.addView(FaceView(context, Face.Logo { a.icon }, pictures), LinearLayout.LayoutParams(context.dp(26), context.dp(26)).apply { marginEnd = context.dp(12) })
+        val head = Flow.Item("head", make = { Head(context, logo(s), pictures) }) { v ->
+            (v as Head).title.text = if (s.home.isEmpty()) s.title.uppercase() else "${s.title.uppercase()} ›"
+            if (s.home.isNotEmpty()) v.setOnClickListener { onHome(s) }
+            v.more.visibility = if (s.hits.size > few) VISIBLE else GONE
+            v.more.text = if (open) "–" else "+${s.hits.size - few}"
+            v.more.setOnClickListener { if (open) expanded -= key else expanded += key; again() }
         }
-        head.addView(TextView(context).apply {
-            text = if (s.home.isEmpty()) s.title.uppercase() else "${s.title.uppercase()} ›"
-            typeface = Skin.dots; textSize = 20f; setTextColor(Skin.fg); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        if (s.home.isNotEmpty()) head.setOnClickListener { onHome(s) }
-        if (s.hits.size > few) head.addView(TextView(context).apply {
-            text = if (open) "–" else "+${s.hits.size - few}"
-            contentDescription = context.getString(R.string.expand)
-            typeface = Skin.monoBold; textSize = 12f; setTextColor(Skin.mark); gravity = Gravity.CENTER
-            minWidth = context.dp(48); minHeight = context.dp(48)
-            setOnClickListener { if (open) expanded -= key else expanded += key; again() }
-        })
-        card.addView(head)
-
-        if (s.kind == Section.Kind.GALLERY) pictures(card, shown) else for (h in shown) card.addView(Row(context, h, query, pictures))
-        return card
-    }
-
-    private fun pictures(card: LinearLayout, hits: List<Hit>) {
-        for (row in hits.chunked(3)) {
-            val line = LinearLayout(context)
-            for (i in 0 until 3) {
-                val h = row.getOrNull(i)
-                val v = if (h == null) View(context) else FaceView(context, h.face!!, pictures).apply {
-                    contentDescription = h.title
-                    setOnClickListener { h.go() }
-                }
-                line.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = context.dp(10) })
+        card.set(listOf(head) + if (gallery) shown.map { h ->
+            Flow.Item((h.face as Face.Picture).uri.toString(), wide = false, make = { FaceView(context, h.face, pictures) }) { v ->
+                v.contentDescription = h.title
+                v.setOnClickListener { h.go() }
             }
-            card.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) })
-        }
+        } else rows(shown, query))
     }
 
-    private fun sources(missing: List<Finder.Source>): View {
-        val card = Card(context)
-        card.addView(TextView(context).apply {
-            setText(R.string.s_sources); text = text.toString().uppercase(); typeface = Skin.dots; textSize = 20f; setTextColor(Skin.fg)
-            includeFontPadding = false; gravity = Gravity.CENTER_VERTICAL; minHeight = context.dp(48)
-        })
+    private fun rows(hits: List<Hit>, query: String) = hits.map { h ->
+        // A sum or a number changes with each letter: the same row shows the next one
+        Flow.Item(if (h.face == null) "sum" else h.title + "\n" + h.sub, make = { Row(context, h, pictures) }) { (it as Row).show(h, query) }
+    }
+
+    private fun sources(card: Card, missing: List<Finder.Source>) {
         val plus = Face.Sign(Glyph.PLUS)
-        val rows = missing.map { s -> Hit(context.getString(s.label), context.getString(R.string.allow), 0, plus) { onAllow(s) } }.toMutableList()
-        if (missing.size > 1) rows.add(0, Hit(context.getString(R.string.src_all), context.getString(R.string.src_hint), 0, plus) { onAllow(null) })
-        for (h in rows) card.addView(Row(context, h, "", pictures))
-        return card
+        val rows = missing.map { s -> Hit(context.getString(s.label), context.getString(if (s.linked) R.string.connect else R.string.allow), 0, plus) { onAllow(s) } }.toMutableList()
+        if (missing.count { !it.linked } > 1) rows.add(0, Hit(context.getString(R.string.src_all), context.getString(R.string.src_hint), 0, plus) { onAllow(null) })
+        val head = Flow.Item("head", make = { Head(context, null, pictures).apply { title.setText(R.string.s_sources); title.text = title.text.toString().uppercase() } })
+        card.set(listOf(head) + rows(rows, ""))
     }
 
     // ---- Pieces ---------------------------------------------------------------------------
 
-    private class Card(c: Context) : LinearLayout(c) {
+    /** Name and icon of a source, and how much more it has. */
+    private class Head(c: Context, logo: App?, pictures: Pictures) : LinearLayout(c) {
+        val title = TextView(c).apply {
+            typeface = Skin.dots; textSize = 20f; setTextColor(Skin.fg); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
+        }
+        val more = TextView(c).apply {
+            contentDescription = c.getString(R.string.expand)
+            typeface = Skin.monoBold; textSize = 12f; setTextColor(Skin.mark); gravity = Gravity.CENTER
+            minWidth = c.dp(48); minHeight = c.dp(48); visibility = GONE
+        }
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = c.dp(48)
+            if (logo != null) addView(FaceView(c, Face.Logo { logo.icon }, pictures), LayoutParams(c.dp(26), c.dp(26)).apply { marginEnd = c.dp(12) })
+            addView(title, LayoutParams(0, -2, 1f))
+            addView(more)
+        }
+    }
+
+    private class Card(c: Context) : Flow(c) {
         private val area = RectF()
         private val plate = Plate(c)
         init {
-            orientation = VERTICAL
             setWillNotDraw(false)
             setPadding(c.dp(16), c.dp(6), c.dp(16), c.dp(10))
-            layoutParams = LayoutParams(-1, -2)
         }
         override fun onDraw(canvas: Canvas) {
-            area.set(0f, 0f, width.toFloat(), height.toFloat())
+            area.set(0f, 0f, width.toFloat(), shown)
             plate.draw(canvas, area, Skin.tile, false)
             plate.outline(canvas, false)
         }
     }
 
-    private class Row(c: Context, h: Hit, query: String, pictures: Pictures) : LinearLayout(c) {
+    private class Row(c: Context, h: Hit, private val pictures: Pictures) : LinearLayout(c) {
         private val line = Paint()
+        private val face = h.face?.let { FaceView(c, it, pictures) }
+        private val title = TextView(c).apply {
+            // Without a picture the text is the result
+            if (h.face == null) { typeface = Skin.dots; textSize = 34f } else { typeface = Skin.mono; textSize = 13f }
+            setTextColor(Skin.fg); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+        }
+        private val sub = TextView(c).apply {
+            typeface = Skin.mono; textSize = 10.5f; setTextColor(Skin.dim); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, c.dp(3), 0, 0)
+        }
+        private var tools = emptyList<Glyph>()
 
         init {
             setWillNotDraw(false)
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = c.dp(64)
             setPadding(0, c.dp(9), 0, c.dp(9))
-            h.face?.let { addView(FaceView(c, it, pictures), LayoutParams(c.dp(44), c.dp(44)).apply { marginEnd = c.dp(14) }) }
-            val texts = LinearLayout(c).apply { orientation = VERTICAL }
-            texts.addView(TextView(c).apply {
-                text = marked(h.title, query)
-                // Without a picture the text is the result
-                if (h.face == null) { typeface = Skin.dots; textSize = 34f } else { typeface = Skin.mono; textSize = 13f }
-                setTextColor(Skin.fg); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-            })
-            if (h.sub.isNotEmpty()) texts.addView(TextView(c).apply {
-                text = h.sub; typeface = Skin.mono; textSize = 10.5f; setTextColor(Skin.dim); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, c.dp(3), 0, 0)
-            })
-            addView(texts, LayoutParams(0, -2, 1f))
-            for (t in h.tools) addView(FaceView(c, Face.Sign(t.glyph), pictures).apply {
-                contentDescription = c.getString(t.label)
-                setOnClickListener { t.go() }
-            }, LayoutParams(c.dp(44), c.dp(44)).apply { marginStart = c.dp(10) })
+            face?.let { addView(it, LayoutParams(c.dp(44), c.dp(44)).apply { marginEnd = c.dp(14) }) }
+            addView(LinearLayout(c).apply { orientation = VERTICAL; addView(title); addView(sub) }, LayoutParams(0, -2, 1f))
+        }
+
+        fun show(h: Hit, query: String) {
+            h.face?.let { face?.face = it }
+            title.text = marked(h.title, query)
+            sub.text = h.sub
+            sub.visibility = if (h.sub.isEmpty()) GONE else VISIBLE
+            val fixed = if (face == null) 1 else 2
+            if (tools != h.tools.map { it.glyph }) {
+                tools = h.tools.map { it.glyph }
+                while (childCount > fixed) removeViewAt(fixed)
+                for (g in tools) addView(FaceView(context, Face.Sign(g), pictures), LayoutParams(context.dp(44), context.dp(44)).apply { marginStart = context.dp(10) })
+            }
+            h.tools.forEachIndexed { i, t ->
+                val v = getChildAt(fixed + i)
+                v.contentDescription = context.getString(t.label)
+                v.setOnClickListener { t.go() }
+            }
             setOnClickListener { h.go() }
         }
 
@@ -212,7 +222,13 @@ class Results(c: Context) : ScrollView(c) {
     }
 
     /** The square of a result, or a button when it can be tapped. */
-    private class FaceView(c: Context, private val face: Face, private val pictures: Pictures) : View(c) {
+    private class FaceView(c: Context, face: Face, private val pictures: Pictures) : View(c) {
+        var face = face
+            set(v) {
+                val same = field.let { it is Face.Letter && v is Face.Letter && it.name == v.name || it is Face.Sign && v is Face.Sign && it.glyph == v.glyph || it is Face.Picture && v is Face.Picture && it.uri == v.uri }
+                field = v
+                if (!same) { picture = null; load(); invalidate() }
+            }
         private val area = RectF()
         private val plate = Plate(c)
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -226,9 +242,21 @@ class Results(c: Context) : ScrollView(c) {
             setMeasuredDimension(size, if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) MeasureSpec.getSize(h) else size)
         }
 
-        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            (face as? Face.Picture)?.let { f -> pictures.load(f, w) { picture = it; invalidate() } }
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = load()
+
+        private fun load() {
+            val f = face as? Face.Picture ?: return
+            var now = true
+            pictures.load(f, width) { p ->
+                if (face !== f && (face as? Face.Picture)?.uri != f.uri) return@load
+                picture = p
+                if (now) { seen = 1f; invalidate() } else animate(0f, 1f, 160, { seen = it; invalidate() })
+            }
+            now = false
         }
+
+        /** Pictures that take time to load fade in. */
+        private var seen = 1f
 
         override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
 
@@ -240,6 +268,7 @@ class Results(c: Context) : ScrollView(c) {
             val f = plate.face
             paint.color = Skin.fg
             if (image != null) {
+                paint.alpha = (seen * 255).toInt()
                 // Fill the square, cropping what is too long
                 val k = maxOf(f.width() / image.width, f.height() / image.height)
                 move.setScale(k, k)
@@ -247,9 +276,10 @@ class Results(c: Context) : ScrollView(c) {
                 paint.shader = android.graphics.BitmapShader(image, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).apply { setLocalMatrix(move) }
                 canvas.drawRoundRect(f, plate.radius, plate.radius, paint)
                 paint.shader = null
+                paint.alpha = 255
                 if ((face as? Face.Picture)?.glyph == Glyph.PLAY) Glyph.PLAY.draw(canvas, f.centerX(), f.centerY(), context.dp(22f), paint)
             } else if (icon != null) canvas.drawBitmap(icon.bitmap, null, f, paint)
-            else when (face) {
+            else when (val face = face) {
                 is Face.Letter -> {
                     letter.color = Skin.fg
                     val s = face.name.trim().take(1).uppercase()
@@ -287,6 +317,10 @@ class Results(c: Context) : ScrollView(c) {
 
         @Suppress("DEPRECATION")
         private fun read(f: Face.Picture, size: Int): Bitmap? {
+            if (f.uri.scheme == "https") {
+                val web = java.net.URL(f.uri.toString()).openConnection().apply { connectTimeout = 6000; readTimeout = 8000 }
+                return web.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+            }
             val r = c.contentResolver
             if (!f.thumbnail) return r.openInputStream(f.uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
             if (Build.VERSION.SDK_INT >= 29) return r.loadThumbnail(f.uri, Size(size, size), null)

@@ -46,23 +46,40 @@ sealed class Face {
 class Tool(val glyph: Glyph, val label: Int, val go: () -> Unit)
 
 /** One result. A lower [rank] is a better match. */
-class Hit(val title: String, val sub: String, val rank: Int, val face: Face?, val tools: List<Tool> = emptyList(), val go: () -> Unit)
+class Hit(val title: String, val sub: String, val rank: Int, val face: Face?, val tools: List<Tool> = emptyList(), val go: () -> Unit) {
+    /** Rank once habits are taken into account. */
+    var order = rank.toFloat()
+}
 
 /** Results of one source, under the name and icon of the app they belong to. */
 class Section(val kind: Kind, val title: String, val hits: List<Hit>, val home: List<Intent> = emptyList()) {
-    enum class Kind { CALC, LINKS, SETTINGS, CONTACTS, CALLS, AGENDA, FILES, GALLERY }
+    enum class Kind { CALC, LINKS, SETTINGS, CONTACTS, CALLS, AGENDA, INSTAGRAM, SPOTIFY, FILES, GALLERY }
+
+    val best get() = hits.minOfOrNull { it.order } ?: 9f
 }
 
 /**
  * Searches everything on the phone, off the main thread. Settings, contacts, calls and
- * events are kept in memory while search is open; files are asked to the media index.
+ * events are kept in memory while search is open; files are asked to the media index, and
+ * songs to Spotify when the user has connected it.
  */
-class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit, private val own: () -> Unit) {
+class Finder(
+    private val c: Activity,
+    private val spotify: Spotify,
+    private val instagram: Instagram,
+    private val start: (List<Intent>) -> Unit,
+    private val own: () -> Unit,
+) {
     enum class Source(val label: Int, vararg val permissions: String) {
         CONTACTS(R.string.src_contacts, Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
         CALLS(R.string.src_calls, Manifest.permission.READ_CALL_LOG),
         AGENDA(R.string.src_agenda, Manifest.permission.READ_CALENDAR),
         FILES(R.string.src_files, Manifest.permission.READ_EXTERNAL_STORAGE),
+        INSTAGRAM(R.string.src_instagram),
+        SPOTIFY(R.string.src_spotify);
+
+        /** Set up by hand rather than with an Android permission. */
+        val linked get() = permissions.isEmpty()
     }
 
     private class Person(val id: Long, val key: String, val name: String, val photo: String?) {
@@ -78,7 +95,12 @@ class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit,
     }
 
     private val worker = Executors.newSingleThreadExecutor()
+    /** The network can be slow: it must not hold the rest back. */
+    private val online = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val prefs = Prefs(c)
+    private val habits = Habits(prefs.habits)
+    private val today get() = LocalDate.now().toEpochDay()
     private val resolver get() = c.contentResolver
     private val launcher = c.getSystemService(LauncherApps::class.java)
     @Volatile private var generation = 0
@@ -91,48 +113,116 @@ class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit,
     private var links = emptyList<ShortcutInfo>()
     private var pages = emptyList<Page>()
     private var pagesFor: Locale? = null
+    @Volatile private var music = emptyList<Spotify.Item>()
 
     /** Replaced in tests: the simulator has no storage. */
     internal var allFiles = { Build.VERSION.SDK_INT >= 30 && runCatching { Environment.isExternalStorageManager() }.getOrDefault(false) }
 
-    fun has(s: Source) = if (s == Source.FILES && Build.VERSION.SDK_INT >= 30) allFiles()
-    else c.checkSelfPermission(s.permissions[0]) == PackageManager.PERMISSION_GRANTED
+    fun has(s: Source) = when {
+        s == Source.SPOTIFY -> spotify.connected
+        s == Source.INSTAGRAM -> instagram.people.isNotEmpty()
+        s == Source.FILES && Build.VERSION.SDK_INT >= 30 -> allFiles()
+        else -> c.checkSelfPermission(s.permissions[0]) == PackageManager.PERMISSION_GRANTED
+    }
 
-    fun missing() = Source.entries.filterNot(::has)
+    /** Packages of the installed apps: a source without its app is not offered. */
+    var installed = emptySet<String>()
+
+    fun sources() = Source.entries.filter {
+        (it != Source.SPOTIFY || Spotify.PACKAGE in installed) && (it != Source.INSTAGRAM || Instagram.PACKAGE in installed)
+    }
+
+    fun missing() = sources().filterNot(::has)
 
     /** Reads the lists that are searched in memory. Call it each time search opens. */
-    fun prepare() = worker.execute {
+    fun prepare() {
+        worker.execute(::readAll)
+        online.execute {
+            if (music.isEmpty()) music = quietly(spotify::library)
+            if (quietly { listOf(spotify.sync()) }.firstOrNull() == true) music = quietly(spotify::library)
+        }
+    }
+
+    /** The user connected or left Spotify. */
+    fun musicChanged() { online.execute { music = quietly(spotify::library) } }
+
+    private fun readAll() {
         people = if (has(Source.CONTACTS)) quietly(::readPeople) else emptyList()
         calls = if (has(Source.CALLS)) quietly(::readCalls) else emptyList()
         events = if (has(Source.AGENDA)) quietly(::readEvents) else emptyList()
         links = quietly(::readLinks)
+        if (has(Source.FILES)) quietly { listOf(readExport()) }
         val locale = c.resources.configuration.locales[0]
         if (pagesFor != locale) { pages = quietly(::readPages); pagesFor = locale }
     }
 
-    fun stop() { generation++; signal.cancel(); worker.shutdown() }
+    fun stop() { generation++; signal.cancel(); worker.shutdown(); online.shutdown() }
+
+    // ---- Habits ---------------------------------------------------------------------------
+
+    fun boost(key: String) = synchronized(habits) { habits.boost(key, today) }
+
+    fun used(key: String) { synchronized(habits) { habits.used(key, today); prefs.habits = habits.save() } }
+
+    private fun key(kind: Section.Kind, title: String) = "$kind:$title"
+
+    // ---- Searching ------------------------------------------------------------------------
 
     /**
-     * [found] is called on the main thread: first with everything that is in memory, then
-     * once more with files and pictures added.
+     * [found] is called on the main thread, first with everything that is in memory, then
+     * again as files and songs come in. What comes later goes below, so that nothing moves
+     * away from under a finger.
      */
     fun find(text: String, apps: List<App>, found: (sections: List<Section>, done: Boolean) -> Unit) {
         val gen = ++generation
         signal.cancel()
         val stop = CancellationSignal().also { signal = it }
         if (text.isBlank()) return
+        val q = Search.normalize(text)
+
+        // These three are only touched on the main thread
+        var quick: List<Section>? = null
+        var slow: List<Section>? = null
+        var songs: List<Hit>? = null
+        fun tell() {
+            val first = quick ?: return
+            if (gen != generation) return
+            val late = songs.orEmpty()
+            val known = first.firstOrNull { it.kind == Section.Kind.SPOTIFY }
+            val all = if (late.isEmpty()) first else if (known == null) first + music(late) else {
+                val more = late.filter { l -> known.hits.none { it.title == l.title && it.sub == l.sub } }
+                first.map { if (it === known) music(it.hits + more) else it }
+            }
+            // A mere guess at an account name waits, and goes after what was really found
+            val (guess, sure) = all.partition { it.kind == Section.Kind.INSTAGRAM && it.best >= GUESS }
+            found(sure + (if (songs != null) guess else emptyList()) + slow.orEmpty(), slow != null && songs != null)
+        }
+
         worker.execute {
             if (gen != generation) return@execute
-            fun post(s: List<Section>, done: Boolean) = main.post { if (gen == generation) found(s, done) }
-            val q = Search.normalize(text)
-            val quick = listOfNotNull(calc(text)) + links(q, apps) +
-                listOfNotNull(settings(q, apps), contacts(q), calls(q), agenda(q)).sortedBy { s -> s.hits.minOf { it.rank } }
+            val list = listOfNotNull(calc(text)) + links(q, apps) +
+                listOfNotNull(settings(q, apps), contacts(q), calls(q), agenda(q), insta(q), mine(q)).sortedBy { it.best }
             val files = has(Source.FILES)
-            post(quick, !files)
+            main.post { quick = list; if (!files) slow = emptyList(); tell() }
             if (!files) return@execute
-            val slow = quietly { listOfNotNull(files(q, stop)) } + quietly { listOfNotNull(gallery(q, stop)) }
-            if (!stop.isCanceled) post(quick + slow, true)
+            val more = quietly { listOfNotNull(files(q, stop)) } + quietly { listOfNotNull(gallery(q, stop)) }
+            if (!stop.isCanceled) main.post { slow = more; tell() }
         }
+
+        // Numbers and sums are nobody else's business; wait for a pause in typing for the rest
+        if (!spotify.connected || q.length < 2 || q.none { it.isLetter() }) { songs = emptyList(); return }
+        main.postDelayed({
+            if (gen == generation && !online.isShutdown) online.execute {
+                val hits = quietly { if (gen == generation) spotify.search(text) else emptyList() }
+                    .mapIndexed { i, s -> hit(s, i) to Search.rank(s.more, q) }
+                main.post {
+                    // Spotify always answers something: keep what matches, or all of it if nothing else does
+                    val good = hits.filter { it.second >= 0 }.ifEmpty { if (quick.orEmpty().isEmpty() && slow.orEmpty().isEmpty() && q.length >= 4) hits else emptyList() }
+                    songs = good.map { it.first }
+                    tell()
+                }
+            }
+        }, 300)
     }
 
     private fun <T> quietly(read: () -> List<T>): List<T> = try { read() } catch (e: Exception) {
@@ -142,7 +232,13 @@ class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit,
     }
 
     private fun section(kind: Section.Kind, title: Int, hits: List<Hit>, vararg home: Intent) =
-        if (hits.isEmpty()) null else Section(kind, c.getString(title), hits.sortedBy { it.rank }.take(MOST), home.toList())
+        if (hits.isEmpty()) null else {
+            for (h in hits) h.order = h.rank - boost(key(kind, h.title))
+            Section(kind, c.getString(title), hits.sortedBy { it.order }.take(MOST).map { remember(kind, it) }, home.toList())
+        }
+
+    /** Opening a result makes it come first next time. */
+    private fun remember(kind: Section.Kind, h: Hit) = Hit(h.title, h.sub, h.rank, h.face, h.tools) { used(key(kind, h.title)); h.go() }.also { it.order = h.order }
 
     private fun app(category: String) = Intent(Intent.ACTION_MAIN).addCategory(category)
 
@@ -396,6 +492,64 @@ class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit,
         return section(Section.Kind.AGENDA, R.string.s_agenda, hits, app(Intent.CATEGORY_APP_CALENDAR))
     }
 
+    // ---- Instagram ------------------------------------------------------------------------
+
+    /** Picks up a new export as soon as it is on the phone. */
+    private fun readExport() {
+        val where = "${FileColumns.DISPLAY_NAME} LIKE 'instagram-%.zip'"
+        val (id, at) = media(where, emptyList(), CancellationSignal()).all { it.getLong(0) to it.getLong(5) }.firstOrNull() ?: return
+        if (at <= prefs.export) return
+        resolver.openInputStream(ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id))?.use(instagram::import)
+        prefs.export = at
+    }
+
+    private fun account(name: String, sub: Int, rank: Int) = Hit(
+        name, c.getString(sub), rank, Face.Letter(name.trimStart('_', '.', '@')),
+        listOf(Tool(Glyph.MESSAGE, R.string.write) { start(Instagram.message(name)) }),
+    ) { start(Instagram.profile(name)) }
+
+    private fun insta(q: String): Section? {
+        if (Instagram.PACKAGE !in installed) return null
+        val typed = q.removePrefix("@")
+        val hits = instagram.find(q).map { (p, r) -> account(p.name, if (p.followed) R.string.ig_followed else R.string.ig_follower, r) }.toMutableList()
+        // Any account can be opened by its exact name, even when it is not in the list
+        if (hits.none { it.title.equals(typed, true) } && Instagram.isName(q) && (q.startsWith("@") || hits.isEmpty() && typed.length >= 4))
+            hits += account(typed, R.string.ig_exact, if (q.startsWith("@")) 1 else GUESS.toInt() + 2)
+        return section(Section.Kind.INSTAGRAM, R.string.src_instagram, hits, home(Instagram.PACKAGE))
+    }
+
+    private fun home(pkg: String) = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+
+    // ---- Spotify --------------------------------------------------------------------------
+
+    private fun hit(s: Spotify.Item, rank: Int): Hit {
+        val type = when (s.type) {
+            Spotify.Type.PLAYLIST -> R.string.sp_playlist
+            Spotify.Type.ARTIST -> R.string.sp_artist
+            Spotify.Type.TRACK -> R.string.sp_track
+            Spotify.Type.ALBUM -> R.string.sp_album
+        }
+        val face = s.image?.let { Face.Picture(Uri.parse(it), Glyph.MUSIC, false) } ?: Face.Sign(Glyph.MUSIC)
+        return Hit(s.name, listOf(c.getString(type), s.by).filter { it.isNotEmpty() }.joinToString(" · "), rank, face) {
+            used(key(Section.Kind.SPOTIFY, s.name))
+            val u = Uri.parse(s.uri)
+            start(listOf(Intent(Intent.ACTION_VIEW, u).setPackage(Spotify.PACKAGE), Intent(Intent.ACTION_VIEW, u)))
+        }
+    }
+
+    private fun music(hits: List<Hit>) = Section(Section.Kind.SPOTIFY, c.getString(R.string.src_spotify), hits.take(MOST), listOf(home(Spotify.PACKAGE)))
+
+    /** Playlists, liked songs and followed artists. */
+    private fun mine(q: String): Section? {
+        val hits = music.mapNotNull { s ->
+            var r = Search.rank(s.search, q)
+            // By artist, or title and artist together
+            if (r < 0) r = Search.rank(s.more, q).let { if (it in 0..2) 3 else -1 }
+            if (r < 0) null else hit(s, r).also { it.order = r + s.type.ordinal * 0.1f - boost(key(Section.Kind.SPOTIFY, s.name)) }
+        }.sortedBy { it.order }
+        return if (hits.isEmpty()) null else music(hits.take(8))
+    }
+
     // ---- Files and pictures ---------------------------------------------------------------
 
     /**
@@ -496,5 +650,9 @@ class Finder(private val c: Activity, private val start: (List<Intent>) -> Unit,
         return section(Section.Kind.GALLERY, R.string.s_gallery, hits, app(Intent.CATEGORY_APP_GALLERY))
     }
 
-    private companion object { const val MOST = 30 }
+    private companion object {
+        const val MOST = 30
+        /** Rank from which a result is only a guess, whatever the habits. */
+        const val GUESS = 7f
+    }
 }

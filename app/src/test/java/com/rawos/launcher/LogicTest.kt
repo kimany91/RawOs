@@ -1,6 +1,7 @@
 package com.rawos.launcher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
@@ -105,4 +106,15 @@ class LogicTest {
 
     @Test fun `two separate turns change two pages`() =
         assertEquals(listOf(1, 1), play(0f to 200, 4f to 200, -1f to 700, 0f to 400, 4f to 200, 0f to 400))
+
+    @Test fun `what is opened often comes first, for a while`() {
+        val h = Habits("")
+        assertEquals(0f, h.boost("a", 100))
+        h.used("a", 100); val once = h.boost("a", 100)
+        repeat(5) { h.used("a", 100) }
+        assertTrue(once > 0f && h.boost("a", 100) > once && h.boost("a", 100) <= 1.6f)
+        assertTrue(h.boost("a", 200) < once / 4)
+        assertEquals(h.boost("a", 110), Habits(h.save()).boost("a", 110))
+        assertEquals(0f, Habits("cassé\n\t\t").boost("cassé", 1))
+    }
 }

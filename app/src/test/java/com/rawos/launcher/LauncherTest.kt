@@ -222,4 +222,35 @@ class LauncherTest : OnPhone() {
         assertFalse(Prefs(activity).dark)
         assertTrue(Prefs(activity).color)
     }
+
+    @Test fun `the arrow rises, opens into the bar and blurs what is behind`() {
+        fun sharp(b: Bitmap): Long { var n = 0L; for (y in 300 until 2000 step 7) for (x in 4 until 1000 step 3) n += Math.abs(Color.green(b.getPixel(x, y)) - Color.green(b.getPixel(x + 1, y))); return n }
+        val before = real("blur_0")
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, 200f, 760f, down)
+        for (i in 1..20) {
+            run(16); touch(MotionEvent.ACTION_MOVE, 200f, 760f - i * 14f, down)
+            if (i % 5 == 0) real("pull_$i")
+        }
+        touch(MotionEvent.ACTION_UP, 200f, 480f, down)
+        for (i in 1..6) { run(48); real("rise_$i") }
+        settle()
+        assertTrue(search.isOpen)
+        // Without what is on top, only the blur is left to judge
+        for (i in 0 until search.childCount) search.getChildAt(i).visibility = View.INVISIBLE
+        run(32)
+        val after = real("blur_1")
+        assertTrue("${sharp(before)} then ${sharp(after)}", sharp(after) * 10 < sharp(before))
+    }
+
+    @Test fun `the wallpaper setting takes a new window`() {
+        Prefs(activity).wallpaper = true
+        launch()
+        val flags = activity.window.attributes.flags
+        assertTrue(flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0)
+        assertTrue("see-through surface", android.graphics.PixelFormat.formatHasAlpha(activity.window.attributes.format))
+        Prefs(activity).wallpaper = false
+        launch()
+        assertEquals(0, activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+    }
 }

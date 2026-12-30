@@ -17,6 +17,15 @@ class Prefs(c: Context) {
     /** Access to contacts and the rest has been asked for at least once. */
     var asked by flag(false)
 
+    /** See [Habits]. */
+    var habits: String
+        get() = sp.getString("habits", "").orEmpty()
+        set(v) = sp.edit().putString("habits", v).apply()
+    /** Date of the last Instagram export that was looked at. */
+    var export: Long
+        get() = sp.getLong("export", 0)
+        set(v) = sp.edit().putLong("export", v).apply()
+
     /** Null until the first layout has been saved. */
     var placed by keys()
     var dock by keys()

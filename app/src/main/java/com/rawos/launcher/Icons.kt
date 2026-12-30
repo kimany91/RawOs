@@ -65,6 +65,18 @@ object Icons {
         return Icon(Bitmap.createScaledBitmap(art, size, size, true), false, back)
     }
 
+    /** A flat sign in one colour, on white like Google's own icons. */
+    fun symbol(d: Drawable, tint: Int, size: Int, color: Boolean): Icon {
+        val n = size * 3 / 2
+        d.setBounds(0, 0, n, n)
+        val glyph = mask(pixels(blank(n).also { d.draw(Canvas(it)) }), n, size)
+        if (!color) return Icon(glyph, true, 0)
+        val out = blank(size)
+        out.eraseColor(Color.WHITE)
+        Canvas(out).drawBitmap(glyph, 0f, 0f, smooth().apply { this.color = tint })
+        return Icon(out, false, Color.WHITE)
+    }
+
     // ---- Drawing and peeling --------------------------------------------------------------
 
     private fun flatten(d: Drawable, n: Int): Bitmap {
@@ -73,9 +85,11 @@ object Icons {
             // A foreground that is a whole picture does not need the background around it
             val front = blank(n)
             d.foreground?.let { bleed(it, n).draw(Canvas(front)) }
-            val box = plate(pixels(front), n)
-            if (box != null && isSquare(box) && box.width() > n * 0.55f) return front
             d.background?.let { bleed(it, n).draw(Canvas(out)) }
+            val px = pixels(front)
+            val box = plate(px, n)
+            // A plate that melts into the background is no picture, only room around the logo
+            if (box != null && box.width() > n * 0.55f && distance(rim(px, n), median(outline(pixels(out), n))) > 0.05f) return front
             Canvas(out).drawBitmap(front, 0f, 0f, null)
         } else {
             d.setBounds(0, 0, n, n)
@@ -171,11 +185,31 @@ object Icons {
     /** Bounds of the opaque part if it is a square or a disc with a drawing on it. */
     private fun plate(px: IntArray, n: Int): Rect? {
         val box = bounds(px, n, 200) ?: return null
-        if (!isSquare(box) || filled(px, n, box) < 0.72f) return null
+        if (!isSquare(box) || filled(px, n, box) < 0.72f || !isEven(px, n, box)) return null
         val color = rim(px, n)
         // Without a drawing on it, the plate itself is the logo
         val drawn = px.count { Color.alpha(it) > 200 && distance(it, color) > 0.15f }
         return if (drawn > box.width() * box.height() / 400) box else null
+    }
+
+    /**
+     * Squares and discs are in one piece and look the same in a mirror; a logo that happens
+     * to be as wide as it is tall is rarely both.
+     */
+    private fun isEven(px: IntArray, n: Int, box: Rect): Boolean {
+        fun solid(x: Int, y: Int) = Color.alpha(px[y * n + x]) > 200
+        val s = min(box.width(), box.height())
+        var odd = 0
+        for (j in 0 until s) for (i in 0 until s) {
+            val here = solid(box.left + i, box.top + j)
+            if (here != solid(box.right - 1 - i, box.top + j) || here != solid(box.left + i, box.bottom - 1 - j) || here != solid(box.left + j, box.top + i)) odd++
+        }
+        var gaps = 0
+        for (y in box.top until box.bottom) {
+            val row = (box.left until box.right).filter { solid(it, y) }
+            if (row.isNotEmpty()) gaps += row.last() - row.first() + 1 - row.size
+        }
+        return odd < s * s * 0.05f && gaps < s * s * 0.02f
     }
 
     /** Median colour along the rim of the opaque part. */

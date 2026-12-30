@@ -12,7 +12,7 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 | --- | --- |
 | Glisser à gauche / à droite | Change de page, les apps restent accrochées et se tendent, puis tout lâche d'un coup vers la page suivante |
 | Tourner le téléphone d'un coup de poignet | Pareil, vers la droite = page suivante (si le téléphone a un gyroscope) |
-| Glisser vers le haut | Ouvre la recherche |
+| Glisser vers le haut | Une flèche monte, le fond se floute et la flèche devient la barre de recherche |
 | Toucher une app | Le logo grossit depuis le centre (0,25 s), puis l'app |
 | Appui long sur une app | Menu (ajouter à l'accueil, retirer…) ; en gardant le doigt et en bougeant, déplace l'app (dock compris) |
 | Appui long sur l'horloge ou un vide, ou app « RawOs » | Réglages |
@@ -29,8 +29,31 @@ Une seule barre pour tout : apps et leurs raccourcis, paramètres du téléphone
 - Tolère les accents oubliés, les mots dans le désordre, une faute de frappe et les chiffres à la place des lettres (`4lex` trouve Alex).
 - Comprend les dates pour les photos et l'agenda (`hier`, `26 décembre`, `2024`) et les types (`photo`, `vidéo`, `capture`).
 - Chaque source s'autorise depuis la carte « Chercher aussi dans ». Les raccourcis d'apps demandent que RawOs soit le launcher par défaut.
-- Tout reste sur le téléphone : l'app n'a pas la permission internet.
+- Ce qui est souvent ouvert remonte dans les résultats.
+- Tout reste sur le téléphone, sauf ce qui est tapé si Spotify est connecté (voir plus bas).
 - Non couverts : le texte à l'intérieur des photos et les SMS.
+
+### Instagram
+
+Toucher un compte ouvre son profil, l'icône message ouvre la conversation.
+Instagram ne donne à aucune app la liste des gens suivis : elle vient de l'export que chacun peut demander pour son propre compte.
+
+1. Dans la recherche : **Chercher aussi dans > Instagram > Demander mon export**, choisir « Followers et suivis », depuis le début.
+2. Une fois le ZIP téléchargé, le choisir (RawOs le trouve seul s'il a accès aux fichiers).
+
+La recherche se fait sur les noms d'utilisateur, seuls présents dans l'export, et la liste ne quitte pas le téléphone.
+Sans export, taper un nom d'utilisateur exact (ou `@nom`) propose d'ouvrir ce compte.
+
+### Spotify
+
+Titres, artistes et albums, plus les playlists, titres aimés et artistes suivis du compte.
+Spotify demande à chacun de créer son propre accès, avec un compte **Premium** :
+
+1. **Chercher aussi dans > Spotify** : copier l'adresse de retour (`rawos-login://callback`).
+2. **Créer mon accès** : sur la page de Spotify, un nom au choix, l'adresse dans *Redirect URI*, cocher *Web API*.
+3. Copier le *Client ID*, revenir et le coller, puis accepter la connexion. À refaire tous les six mois.
+
+Sans connexion, le bouton **Spotify ↗** sous les résultats lance la même recherche dans l'app Spotify.
 
 ## Installer
 
@@ -56,10 +79,14 @@ Utiliser une clé privée avant toute publication sur un store.
 | `Frames.kt` | Cadres : apps, horloge, date, batterie |
 | `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt`, `Results.kt`, `Glyph.kt` | Recherche : panneau, cartes de résultats, pictogrammes |
-| `Finder.kt`, `Smart.kt` | Sources de la recherche, calculs et dates |
+| `Flow.kt` | Listes dont le contenu change en douceur |
+| `Finder.kt`, `Smart.kt` | Sources de la recherche, calculs, dates et habitudes |
+| `Instagram.kt`, `Spotify.kt`, `LoginActivity.kt` | Comptes reliés |
 | `BootView.kt`, `Chime.kt` | Animation et son de lancement |
 | `Apps.kt`, `Icons.kt` | Liste des apps ; toute icône ramenée à un carré plein avec un logo de taille commune |
+| `Symbols.kt` | Icônes Google pour les apps de base de tous les constructeurs |
 | `Logic.kt` | Tri de la recherche, pages de l'accueil, détection de la rotation |
 
 Polices : [Doto](https://github.com/oliverlalan/Doto) et [Martian Mono](https://github.com/evilmartians/mono), licence OFL (voir `licenses/`).
-RawOs n'est pas affilié à Nothing Technology.
+Icônes des apps de base : [Material Symbols](https://github.com/google/material-design-icons) de Google, licence Apache 2.0 (voir `licenses/`).
+RawOs n'est pas affilié à Nothing Technology, Google, Instagram ni Spotify.

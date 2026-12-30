@@ -273,6 +273,9 @@ class Console(c: Context) : FrameLayout(c) {
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
     private var velocity: VelocityTracker? = null
 
+    /** On its way out it is not there any more for the finger. */
+    override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         track(e)
         when (e.actionMasked) {

@@ -30,11 +30,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
@@ -260,6 +262,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         super.onNewIntent(intent)
         // Back from signing in, rather than the home button
         if (reach(intent) || intent.action != Intent.ACTION_MAIN) return
+        // The end of that same gesture, not a wish to close what it has just opened
+        if (cutAt > 0 && SystemClock.uptimeMillis() - cutAt < 2000) { cutAt = 0; return }
         boot.hide()
         sheet.close()
         bubble.close()
@@ -632,6 +636,14 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun searchDrag(distance: Float) = search.drag(distance)
     override fun searchRelease(distance: Float, velocity: Float) = search.release(distance, velocity)
     override fun openSearch() = search.open()
+    override fun searchCut() { cutAt = SystemClock.uptimeMillis(); search.open() }
+
+    /** When the system last took a finger that was opening the search, or 0 once there was another. */
+    private var cutAt = 0L
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) cutAt = 0
+        return super.dispatchTouchEvent(e)
+    }
 
     // ---- Torches --------------------------------------------------------------------------
 

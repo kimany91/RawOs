@@ -319,6 +319,9 @@ class Drawer(c: Context) : FrameLayout(c) {
         v.app?.let { onMenu(it, v) }
     }
 
+    /** On its way out it is not there any more for the finger. */
+    override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         lastX = e.x; lastY = e.y
         when (e.actionMasked) {

@@ -511,6 +511,9 @@ class SearchPanel(c: Context) : FrameLayout(c) {
 
     private var dragging = false
 
+    /** On its way out it is not there any more for the finger. */
+    override fun dispatchTouchEvent(e: MotionEvent) = if (!isOpen && e.actionMasked == MotionEvent.ACTION_DOWN) false else super.dispatchTouchEvent(e)
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         dragging = e.actionMasked == MotionEvent.ACTION_MOVE
         when (e.actionMasked) {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -47,6 +48,8 @@ class HomeView(c: Context) : ViewGroup(c) {
         fun searchDrag(distance: Float)
         fun searchRelease(distance: Float, velocity: Float)
         fun openSearch()
+        /** The system stopped a finger that was opening it. */
+        fun searchCut()
         /** The page on the left, pulled in by the finger. */
         fun taskDrag(distance: Float)
         fun taskRelease(distance: Float, velocity: Float)
@@ -110,6 +113,10 @@ class HomeView(c: Context) : ViewGroup(c) {
     private var downX = 0f
     private var downY = 0f
     private var velocity: VelocityTracker? = null
+    /** On the screen, where the finger came down, and how much was heard of it since. */
+    private var bornX = 0f
+    private var bornY = 0f
+    private var moves = 0
     /** The finger is on an empty spot and the wheel about to open: a thumb never stays quite still. */
     private var resting = false
     /** The finger is on the name of this one: touched it opens, held it is an empty spot. */
@@ -121,7 +128,14 @@ class HomeView(c: Context) : ViewGroup(c) {
     private var lastY = 0f
     private var grabX = 0f
     private var grabY = 0f
-    private val holdEmpty = Runnable {
+    private fun again() = postDelayed(holdEmpty, 30)
+    private var holdDue = 0L
+    private var waits = 0
+    private fun hold(ms: Long) { removeCallbacks(holdEmpty); holdDue = SystemClock.uptimeMillis() + ms; waits = 0; postDelayed(holdEmpty, ms) }
+
+    private val holdEmpty: Runnable = Runnable {
+        // The phone was busy: the finger may have gone further than what was heard of it
+        if (SystemClock.uptimeMillis() - holdDue > 40 && waits < 3) { waits++; holdDue = SystemClock.uptimeMillis() + 30; again(); return@Runnable }
         if (listener?.wheel(downX, downY) == true) {
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             mode = Mode.WHEEL; resting = false
@@ -564,8 +578,12 @@ class HomeView(c: Context) : ViewGroup(c) {
                 endDrag()
                 w?.let(::edit)
                 return true
+            } else {
+                // All of it at once, without anything in between, when the phone is busy
+                decide(e)
+                if (mode != Mode.NONE) { finish(e); return true }
             }
-            MotionEvent.ACTION_CANCEL -> { if (mode == Mode.WHEEL) { mode = Mode.NONE; listener?.drop(false) }; endDrag() }
+            MotionEvent.ACTION_CANCEL -> { if (mode == Mode.WHEEL) { mode = Mode.NONE; listener?.drop(false) } else if (mode == Mode.NONE && held == null) cut(e); endDrag() }
         }
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) removeCallbacks(holdEmpty)
         return false
@@ -587,7 +605,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         resting = false
         removeCallbacks(holdEmpty)
         named = if (!quick || editing != null) null else tiles.values.firstOrNull { it.isShown && !it.docked && e.x >= it.x && e.x < it.x + it.width && e.y > it.y + size + context.dp(3f) && e.y < it.y + it.height }
-        if (named != null) postDelayed(holdEmpty, 300)
+        if (named != null) hold(300)
         val w = editing ?: return
         side = grip(e.x, e.y)
         if (side >= 0) { mode = Mode.SIZE; stretched = w; (w.tag as? ValueAnimator)?.cancel(); sheer = floatArrayOf(w.gx, w.gy, w.gx + w.gw, w.gy + w.gh); startWidget(w); performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
@@ -596,7 +614,8 @@ class HomeView(c: Context) : ViewGroup(c) {
     }
 
     private fun track(e: MotionEvent) {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) { velocity?.recycle(); velocity = VelocityTracker.obtain() }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { velocity?.recycle(); velocity = VelocityTracker.obtain(); moves = 0; bornX = e.rawX; bornY = e.rawY }
+        if (e.actionMasked == MotionEvent.ACTION_MOVE) moves++
         // The home screen itself moves when the torches come in: only the screen is a fixed reference
         val copy = MotionEvent.obtain(e)
         copy.setLocation(e.rawX, e.rawY)
@@ -615,12 +634,14 @@ class HomeView(c: Context) : ViewGroup(c) {
         }
         val far = if (resting) context.dp(24f) else slop.toFloat()
         if (abs(dx) > far && abs(dx) > abs(dy)) {
-            downX = e.x
+            // Counted from where it became one, however late that is known
+            val late = dx - sign(dx) * far
+            downX = e.x - late
             // On the left of the first page burn the torches
-            if (dx > 0 && page == 0 && !ticking) { mode = Mode.TASK; downX = e.rawX } else { mode = Mode.PAGE; grab(e.x) }
+            if (dx > 0 && page == 0 && !ticking) { mode = Mode.TASK; downX = e.rawX - late } else { mode = Mode.PAGE; grab(e.x) }
         } else if (-dy > far && -dy > abs(dx)) {
             mode = Mode.SEARCH
-            downY = e.y
+            downY -= far
         } else if (dy > far) {
             removeCallbacks(holdEmpty); resting = false
             return
@@ -632,7 +653,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         // onIntercept already tracked the first DOWN
         if (e.actionMasked != MotionEvent.ACTION_DOWN) track(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null) { removeCallbacks(holdEmpty); resting = quick; postDelayed(holdEmpty, if (quick) 180L else ViewConfiguration.getLongPressTimeout().toLong()) }
+            MotionEvent.ACTION_DOWN -> if (mode == Mode.NONE && held == null) { resting = quick; hold(if (quick) 180L else ViewConfiguration.getLongPressTimeout().toLong()) }
             MotionEvent.ACTION_MOVE -> {
                 decide(e)
                 when (mode) {
@@ -645,25 +666,39 @@ class HomeView(c: Context) : ViewGroup(c) {
                     Mode.NONE, Mode.DONE -> {}
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(holdEmpty); resting = false
-                velocity?.computeCurrentVelocity(1000)
-                val vx = velocity?.xVelocity ?: 0f
-                val vy = velocity?.yVelocity ?: 0f
-                val done = mode
-                mode = Mode.NONE
-                when (done) {
-                    Mode.PAGE -> if (e.actionMasked == MotionEvent.ACTION_UP) letGo(vx) else release(page)
-                    Mode.TASK -> listener?.taskRelease(max(0f, e.rawX - downX), if (e.actionMasked == MotionEvent.ACTION_UP) vx else 0f)
-                    Mode.SEARCH -> listener?.searchRelease(max(0f, downY - e.y), vy)
-                    Mode.DRAG -> drop()
-                    Mode.SIZE -> { stretched = null; settleWidget() }
-                    Mode.WHEEL -> { val up = e.actionMasked == MotionEvent.ACTION_UP; if (up) listener?.steer(e.x, e.y); listener?.drop(up) }
-                    Mode.NONE, Mode.DONE -> { endDrag(); edit(null) }
-                }
-                velocity?.recycle(); velocity = null
-            }
+            MotionEvent.ACTION_UP -> { if (held == null) decide(e); finish(e) }
+            MotionEvent.ACTION_CANCEL -> finish(e)
         }
+        return true
+    }
+
+    private fun finish(e: MotionEvent) {
+        val up = e.actionMasked == MotionEvent.ACTION_UP
+        removeCallbacks(holdEmpty); resting = false
+        velocity?.computeCurrentVelocity(1000)
+        var vx = velocity?.xVelocity ?: 0f
+        var vy = velocity?.yVelocity ?: 0f
+        // Only its two ends are known: no more than the average can be
+        if (moves == 0) { val s = max(1L, e.eventTime - e.downTime) / 1000f; vx = (e.rawX - bornX) / s; vy = (e.rawY - bornY) / s }
+        val done = mode
+        mode = Mode.NONE
+        when (done) {
+            Mode.PAGE -> { pullTo(downX - e.x); if (up) letGo(vx) else release(page) }
+            Mode.TASK -> listener?.taskRelease(max(0f, e.rawX - downX), if (up) vx else 0f)
+            Mode.SEARCH -> if (up || !cut(e)) listener?.searchRelease(max(0f, downY - e.y), if (up) vy else 0f)
+            Mode.DRAG -> drop()
+            Mode.SIZE -> { stretched = null; settleWidget() }
+            Mode.WHEEL -> { if (up) listener?.steer(e.x, e.y); listener?.drop(up) }
+            Mode.NONE, Mode.DONE -> { if (!up && done == Mode.NONE && held == null) cut(e); endDrag(); edit(null) }
+        }
+        velocity?.recycle(); velocity = null
+    }
+
+    /** The system took a finger that was going up from the very bottom of the screen: it meant the apps all the same. */
+    private fun cut(e: MotionEvent): Boolean {
+        val dy = bornY - e.rawY
+        if (editing != null || bornY < rootView.height - context.dp(56f) || dy < 1f || abs(e.rawX - bornX) > dy) return false
+        listener?.searchCut()
         return true
     }
 

@@ -3,12 +3,15 @@ package com.rawos.launcher
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -27,13 +30,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.pow
+import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Search, over the blurred home screen. An arrow follows the finger up from the bottom edge
- * and opens into a floating bar; under it come all apps, then everything as soon as you type.
+ * and opens into a floating bar that stays there, under the thumb, with all apps behind it.
+ * Touch it and it widens and rides up on the keyboard; press enter and it comes back down
+ * to leave the screen to the results.
  */
-class SearchPanel(c: Context) : LinearLayout(c) {
+class SearchPanel(c: Context) : FrameLayout(c) {
     var onOpen: (App, View) -> Unit = { _, _ -> }
     var onMenu: (App) -> Unit = {}
     var onWeb: (String) -> Unit = {}
@@ -63,7 +70,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     private val title = TextView(c)
     private val count = TextView(c)
     private val input = EditText(c, null, 0, R.style.SearchInput)
-    private val box = Box(c)
+    private val box = Bar(c)
     private val grid = GridView(c)
     private val empty = TextView(c)
     private val web = button(R.string.web) { onWeb(query()) }
@@ -76,6 +83,23 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         private val paint = Paint()
         override fun onDraw(canvas: Canvas) { paint.color = Skin.fg; Glyph.MISSED.draw(canvas, width / 2f, height / 2f, context.dp(12f), paint) }
     }
+    /** Softens what scrolls behind the bar. */
+    private val fade = object : View(c) {
+        private val paint = Paint()
+        private var tone = 0
+        override fun onDraw(canvas: Canvas) {
+            if (tone != Skin.bg || paint.shader == null) {
+                tone = Skin.bg
+                paint.shader = LinearGradient(0f, 0f, 0f, 1f, tone and 0xFFFFFF, tone, Shader.TileMode.CLAMP)
+            }
+            val save = canvas.save()
+            canvas.scale(1f, height.toFloat())
+            // Goes on below, for when the bar is on its way up or down
+            canvas.drawRect(0f, 0f, width.toFloat(), 4f, paint)
+            canvas.restoreToCount(save)
+        }
+    }
+    private var side = 0
     private val adapter = Tiles()
     private var tile = c.dp(70)
     private var all = emptyList<App>()
@@ -83,7 +107,6 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     private var motion: ValueAnimator? = null
 
     init {
-        orientation = VERTICAL
         visibility = GONE
         isClickable = true
         setWillNotDraw(false)
@@ -92,9 +115,8 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         clipChildren = false
         title.apply { setText(R.string.cd_home); text = text.toString().uppercase(); typeface = Skin.dots; textSize = 34f; includeFontPadding = false }
         count.apply { typeface = Skin.monoBold; textSize = 11f; gravity = Gravity.CENTER }
-        head.addView(title, LayoutParams(0, -2, 1f))
+        head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         head.visibility = GONE
-        addView(head, LayoutParams(-1, -2).apply { setMargins(m, c.dp(24), m, 0) })
 
         input.apply {
             typeface = Skin.dots
@@ -105,7 +127,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
             isSingleLine = true
             filters = arrayOf(InputFilter.LengthFilter(60))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setPadding(c.dp(16), 0, c.dp(52), c.dp(2))
             gravity = Gravity.CENTER_VERTICAL
             addTextChangedListener(object : TextWatcher {
@@ -114,21 +136,24 @@ class SearchPanel(c: Context) : LinearLayout(c) {
                 override fun afterTextChanged(s: Editable?) = refresh()
             })
             setOnEditorActionListener { _, _, _ ->
-                val app = shown.firstOrNull()
-                val hit = sections.firstOrNull()?.hits?.firstOrNull()
-                if (query().isNotEmpty() && picked == null) when {
-                    app != null -> onOpen(app, this)
-                    hit != null -> { keyboard(false); hit.go() }
-                    else -> onWeb(query())
-                }
+                if (query().isNotEmpty() && picked == null && shown.isEmpty() && sections.isEmpty()) onWeb(query())
+                else { box.sweep(); keyboard(false) }
                 true
+            }
+            // Also brings the keyboard back when the field never lost the focus
+            setOnClickListener { keyboard(true) }
+            setOnTouchListener { _, e ->
+                // The short bar is not as wide as the field
+                val x = e.x + translationX
+                if (!lifted && (x < box.edge() || x > box.width - box.edge())) return@setOnTouchListener true
+                if (!lifted && e.actionMasked == MotionEvent.ACTION_UP) keyboard(true)
+                false
             }
         }
         box.addView(input, FrameLayout.LayoutParams(-1, -1))
         box.addView(count, FrameLayout.LayoutParams(c.dp(56), -1, Gravity.END))
         clear.apply { visibility = GONE; contentDescription = c.getString(R.string.clear); setOnClickListener { input.text.clear() } }
         box.addView(clear, FrameLayout.LayoutParams(c.dp(56), -1, Gravity.END))
-        addView(box, LayoutParams(-1, c.dp(58)).apply { setMargins(m, c.dp(18), m, 0) })
 
         grid.apply {
             adapter = this@SearchPanel.adapter
@@ -150,11 +175,14 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         results.setOnScrollChangeListener { _, _, y, _, old -> if (y > old && results.isPressed.not() && dragging) keyboard(false) }
         body.addView(results, FrameLayout.LayoutParams(-1, -1))
         body.addView(empty, FrameLayout.LayoutParams(-1, -1))
-        addView(body, LayoutParams(-1, 0, 1f))
+        addView(body, LayoutParams(-1, -1))
+        addView(fade, LayoutParams(-1, c.dp(BAR + 2 * FLOAT + 56), Gravity.BOTTOM))
+        addView(head, LayoutParams(-1, -2).apply { setMargins(m, c.dp(24), m, 0) })
+        addView(box, LayoutParams(-1, c.dp(BAR), Gravity.BOTTOM).apply { setMargins(m, 0, m, c.dp(FLOAT)) })
 
-        outside.addView(web, LayoutParams(0, c.dp(48), 1f).apply { marginEnd = c.dp(14) })
-        outside.addView(store, LayoutParams(0, c.dp(48), 1f))
-        outside.addView(music, LayoutParams(0, c.dp(48), 1f).apply { marginStart = c.dp(14) })
+        outside.addView(web, LinearLayout.LayoutParams(0, c.dp(48), 1f).apply { marginEnd = c.dp(14) })
+        outside.addView(store, LinearLayout.LayoutParams(0, c.dp(48), 1f))
+        outside.addView(music, LinearLayout.LayoutParams(0, c.dp(48), 1f).apply { marginStart = c.dp(14) })
         results.footer = outside
         applySkin()
     }
@@ -175,12 +203,11 @@ class SearchPanel(c: Context) : LinearLayout(c) {
 
     fun setTile(size: Int, columns: Int, gap: Int, margin: Int) {
         tile = size
-        val side = margin - gap / 2
-        grid.setPadding(side, context.dp(18), side, context.dp(18))
+        side = margin - gap / 2
         grid.numColumns = columns
         results.tile = size
         results.columns = columns
-        results.setPadding(context.dp(26), context.dp(18), context.dp(26), context.dp(18))
+        makeRoom()
         adapter.notifyDataSetChanged()
     }
 
@@ -206,6 +233,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         swap(grid, !everything)
         swap(results, everything)
         clear.visibility = if (typed) VISIBLE else GONE
+        follow()
         count.visibility = if (typed) GONE else VISIBLE
         count.text = "%03d".format(if (chosen == null) shown.size else all.count(chosen))
         swap(empty, false)
@@ -264,6 +292,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         if (visibility == VISIBLE) return
         input.text.clear()
         visibility = VISIBLE
+        settle()
         finder.prepare()
         move(0f)
     }
@@ -285,6 +314,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     fun pick(isPlaced: (App) -> Boolean) {
         picked = isPlaced
         head.visibility = VISIBLE
+        makeRoom()
         refresh()
         open()
     }
@@ -293,8 +323,9 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         appear()
         isOpen = true
         motion?.cancel()
+        follow()
         // The same speed whether the finger did most of the way or none
-        motion = animate(progress, 1f, 280 + (200 * (1 - progress)).toLong(), ::move) { if (picked == null) { input.requestFocus(); keyboard(true) } }
+        motion = animate(progress, 1f, 320 + (220 * (1 - progress)).toLong(), ::move)
     }
 
     fun close(animated: Boolean = true) {
@@ -307,34 +338,154 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         fun done() {
             move(0f)
             visibility = GONE
-            if (picked != null) { picked = null; head.visibility = GONE; refresh() }
+            settle()
+            if (picked != null) { picked = null; head.visibility = GONE; makeRoom(); refresh() }
         }
         if (animated) motion = animate(progress, 0f, 120 + (160 * progress).toLong(), ::move, ::done) else done()
     }
 
     private fun span() = (parent as View).height.toFloat()
 
-    /** First the arrow rises, then it opens into the bar, then the rest comes up under it. */
+    /** First the arrow rises, then it opens into the bar while the apps come up behind it, row by row. */
     private fun move(p: Float) {
         progress = p.coerceIn(0f, 1f)
         fun part(from: Float, to: Float) = ((progress - from) / (to - from)).coerceIn(0f, 1f)
-        val place = if (box.top > 0) box.top.toFloat() else context.dp(60f)
-        // From just under the screen; it slows down as it gets to its place
-        val left = 1 - part(0f, 0.78f)
-        box.translationY = (span() - place + context.dp(10f)) * left * left.pow(0.25f)
-        box.plate = part(0.42f, 0.66f)
-        box.open = part(0.6f, 1f).let { it * it * (3 - 2 * it) }
-        val inside = part(0.8f, 1f)
-        for (v in listOf(input, count, clear)) v.alpha = inside
-        val rest = part(0.66f, 1f)
-        for (v in listOf(body, head)) { v.alpha = rest; v.translationY = context.dp(36f) * (1 - rest) }
+        box.plate = part(0.22f, 0.42f)
+        box.open = smooth(part(0.4f, 0.95f))
+        fade.alpha = part(0.4f, 0.9f)
+        body.alpha = part(0.3f, 0.7f)
+        head.alpha = part(0.5f, 1f)
+        val rise = context.dp(150f)
+        for (i in 0 until grid.childCount) {
+            val row = i / max(1, grid.numColumns)
+            val k = part(0.25f + row * 0.03f, 0.72f + row * 0.03f)
+            grid.getChildAt(i).translationY = rise * (1 - k) * (1 - k) * (1 + row * 0.12f)
+        }
+        results.translationY = rise * (1 - part(0.3f, 1f))
+        placeBar()
         invalidate()
         onProgress(progress)
     }
 
+    // ---- The bar and the keyboard ---------------------------------------------------------
+
+    /** Space taken by the keyboard: where it will stop, and where it is right now. */
+    private var raised = 0f
+    private var rising = 0f
+    /** The system tells every step of the keyboard, so there is no need to guess. */
+    private var guided = false
+    private var guess: ValueAnimator? = null
+    private var navigation = 0
+    /** The keyboard was asked for and may not be there yet. */
+    private var wanted = false
+    private val lifted get() = raised > 0 || wanted
+
+    // Two springs: how high the bar is, and how wide
+    private val lift = Spring(20f, 0.6f)
+    private val breadth = Spring(17f, 0.62f)
+    private var last = 0L
+    private var ticking = false
+    private val tick = Choreographer.FrameCallback { now -> tick(now) }
+
+    fun setInsets(top: Int, bottom: Int, keyboard: Int) {
+        if (top != paddingTop || bottom != navigation) { navigation = bottom; setPadding(0, top, 0, 0) }
+        (box.layoutParams as LayoutParams).run { val b = bottom + context.dp(FLOAT); if (bottomMargin != b) { bottomMargin = b; box.requestLayout() } }
+        fade.layoutParams.run { val h = bottom + context.dp(BAR + 2 * FLOAT + 56); if (height != h) { height = h; fade.requestLayout() } }
+        val to = keyboard.toFloat()
+        if (to != raised) {
+            raised = to
+            wanted = false
+            if (!guided) { guess?.cancel(); guess = animate(rising, to, 260, { rising = it; placeBar() }) }
+            follow()
+        }
+        makeRoom()
+    }
+
+    /** Before and after the steps of [keyboardAt]. */
+    fun keyboardMoves(on: Boolean) { guided = on; if (on) guess?.cancel() else { rising = raised; follow() } }
+    fun keyboardAt(h: Int) { rising = h.toFloat(); placeBar(); follow() }
+
+    /** The lists end above the bar, wherever it stands. */
+    private fun makeRoom() {
+        val below = context.dp(BAR + 2 * FLOAT) + navigation + raised.toInt()
+        val above = context.dp(if (picked != null) 76 else 14)
+        if (grid.paddingBottom != below || grid.paddingLeft != side || grid.paddingTop != above) grid.setPadding(side, above, side, below)
+        val m = context.dp(26)
+        if (results.paddingBottom != below || results.paddingLeft != m) results.setPadding(m, above, m, below)
+        if (empty.paddingBottom != below) empty.setPadding(0, 0, 0, below)
+    }
+
+    /** Sends both springs where they belong now. */
+    private fun follow() {
+        lift.to = raised
+        breadth.to = if (lifted || picked != null || query().isNotEmpty()) 1f else 0f
+        input.isCursorVisible = lifted
+        if (ticking || visibility != VISIBLE) return
+        if (!ValueAnimator.areAnimatorsEnabled()) { settle(); return }
+        ticking = true; last = 0
+        Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    private fun tick(now: Long) {
+        ticking = false
+        val dt = if (last == 0L) 1 / 60f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+        last = now
+        lift.advance(dt); breadth.advance(dt)
+        placeBar()
+        if (lift.still(0.5f) && breadth.still(0.002f)) { lift.rest(); breadth.rest(); placeBar() }
+        else { ticking = true; Choreographer.getInstance().postFrameCallback(tick) }
+    }
+
+    /** No motion: everything where it ends. */
+    private fun settle() {
+        Choreographer.getInstance().removeFrameCallback(tick)
+        ticking = false
+        lift.to = raised; breadth.to = if (lifted || picked != null || query().isNotEmpty()) 1f else 0f
+        lift.rest(); breadth.rest()
+        rising = raised
+        placeBar()
+    }
+
+    private fun placeBar() {
+        // Rides on the keyboard, hops when it stops; on the way down it lands on its own
+        val up = if (raised > 0) max(rising, lift.at) else max(lift.at, -context.dp(9f))
+        fun part(from: Float, to: Float) = ((progress - from) / (to - from)).coerceIn(0f, 1f)
+        val left = 1 - part(0f, 0.5f)
+        // While the finger pulls, the bar goes a bit further than its place, like on a string
+        val string = context.dp(34f) * sin(PI * progress).toFloat()
+        val under = context.dp(BAR + FLOAT + 12f) + navigation
+        box.translationY = under * left * left - string - up
+        fade.translationY = -up.coerceAtLeast(0f)
+        val w = breadth.at
+        box.wide = w
+        // What is inside keeps to the edges of the bar
+        val edge = box.edge()
+        val k = w.coerceIn(0f, 1f)
+        box.sign = 1 - k
+        input.translationX = edge + context.dp(30f) * (1 - k)
+        for (v in listOf(count, clear)) v.translationX = -edge
+        val inside = part(0.72f, 1f)
+        for (v in listOf(input, clear)) v.alpha = inside
+        count.alpha = inside * smooth(k)
+        box.ready = inside
+        box.invalidate()
+    }
+
     fun keyboard(show: Boolean) {
         val imm = context.getSystemService(InputMethodManager::class.java)
-        if (show) imm.showSoftInput(input, 0) else imm.hideSoftInputFromWindow(windowToken, 0)
+        if (show) {
+            if (raised == 0f && !wanted) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            input.requestFocus()
+            imm.showSoftInput(input, 0)
+        } else imm.hideSoftInputFromWindow(windowToken, 0)
+        wanted = show && raised == 0f
+        follow()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        Choreographer.getInstance().removeFrameCallback(tick)
+        ticking = false
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -357,7 +508,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
-                if (dy > slop && dy > abs(e.x - downX) && (downY < box.bottom || !(if (results.visibility == VISIBLE) results else grid).canScrollVertically(-1))) {
+                if (dy > slop && dy > abs(e.x - downX) && (downY > box.top + box.translationY || !(if (results.visibility == VISIBLE) results else grid).canScrollVertically(-1))) {
                     downY = e.y
                     return true
                 }
@@ -401,51 +552,72 @@ class SearchPanel(c: Context) : LinearLayout(c) {
     }
 
     /** The arrow, which turns into the bar. */
-    private class Box(c: Context) : FrameLayout(c) {
+    private class Bar(c: Context) : FrameLayout(c) {
         /** 0 = the arrow alone, 1 = a square around it. */
         var plate = 0f
-            set(v) { field = v; invalidate() }
-        /** 0 = a square, 1 = the whole bar. */
+        /** 0 = a square, 1 = the bar. */
         var open = 0f
-            set(v) { field = v; invalidate() }
+        /** 0 = the short bar at rest, 1 = as wide as the screen allows. */
+        var wide = 0f
+        /** Strength of the looking glass. */
+        var sign = 1f
+        var ready = 0f
         /** Far enough to open when released. */
         var armed = false
             set(v) { field = v; invalidate() }
+        private var swept = 1f
         private val area = RectF()
         private val frame = Plate(context)
         private val paint = Paint()
 
-        init { setWillNotDraw(false) }
+        init { setWillNotDraw(false); clipChildren = false }
+
+        private fun half() = lerp(height.toFloat(), lerp(width * 0.64f, width.toFloat(), wide), open) / 2
+        /** Space between the view and the bar drawn in it. */
+        fun edge() = width / 2f - half()
+
+        /** A red square runs along the bar: the search has been sent. */
+        fun sweep() { animate(0f, 1f, 520, { swept = it; invalidate() }) }
 
         /** What is written in the bar never sticks out of it while it opens. */
         override fun dispatchDraw(canvas: Canvas) {
             if (open <= 0f) return
-            val half = lerp(height.toFloat(), width.toFloat(), open) / 2
             val save = canvas.save()
-            canvas.clipRect(width / 2f - half, 0f, width / 2f + half, height.toFloat())
+            canvas.clipRect(width / 2f - half(), 0f, width / 2f + half(), height.toFloat())
             super.dispatchDraw(canvas)
             canvas.restoreToCount(save)
         }
 
         override fun onDraw(canvas: Canvas) {
-            val half = lerp(height.toFloat(), width.toFloat(), open) / 2
+            val half = half()
             if (plate > 0f) {
                 val soft = if (plate < 1f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (plate * 255).toInt()) else canvas.save()
                 area.set(width / 2f - half, 0f, width / 2f + half, height.toFloat())
                 frame.draw(canvas, area, Skin.tile, false)
+                if (swept < 1f) {
+                    val long = half * 1.1f * sin(PI * swept).toFloat()
+                    val x = lerp(area.left, area.right, swept)
+                    paint.color = Skin.RED
+                    canvas.drawRect(max(area.left + frame.radius, x - long), frame.face.bottom - context.dp(3f), min(area.right - frame.radius, x), frame.face.bottom, paint)
+                }
                 frame.outline(canvas, false)
                 canvas.restoreToCount(soft)
             }
-            val sign = 1 - (open * 2.5f).coerceAtMost(1f)
-            if (sign <= 0f) return
             val size = context.dp(20f)
+            if (ready > 0f && sign > 0f) {
+                paint.color = Skin.dim
+                paint.alpha = (255 * ready * sign).toInt()
+                Glyph.SEARCH.draw(canvas, width / 2f - half + context.dp(28f), frame.face.centerY(), size, paint)
+            }
+            val arrow = 1 - (open * 2.5f).coerceAtMost(1f)
+            if (arrow <= 0f) return
             paint.color = if (armed) Skin.mark else Skin.fg
-            paint.alpha = (sign * 255).toInt()
+            paint.alpha = (arrow * 255).toInt()
             Glyph.UP.draw(canvas, width / 2f, height / 2f, size, paint)
             // Pixels left behind while it rises
             val q = max(1f, Math.round(size / 9f).toFloat())
             for (i in 0 until 4) {
-                paint.alpha = ((1 - plate) * sign * (0.5f - i * 0.12f) * 255).toInt()
+                paint.alpha = ((1 - plate) * arrow * (0.5f - i * 0.12f) * 255).toInt()
                 val y = height / 2f + q * (6.5f + i * 3)
                 canvas.drawRect(width / 2f - q * 1.5f, y, width / 2f + q * 1.5f, y + q * 1.5f, paint)
             }
@@ -462,7 +634,7 @@ class SearchPanel(c: Context) : LinearLayout(c) {
             v.size = tile
             if (v.app !== a) v.app = a
             val chosen = picked
-            v.highlighted = i == 0 && query().isNotEmpty() && chosen == null
+            if (progress == 1f) v.translationY = 0f
             v.marked = chosen?.invoke(a) == true
             v.alpha = if (chosen == null || v.marked) 1f else 0.45f
             v.layoutParams = AbsListView.LayoutParams(-1, tile + TileView.labelHeight(context).toInt())
@@ -484,5 +656,8 @@ class SearchPanel(c: Context) : LinearLayout(c) {
         /** Share of the screen the finger travels to open search fully, and at least. */
         const val REACH = 0.55f
         const val ENOUGH = 0.11f
+        /** Height of the bar, and space around it. */
+        const val BAR = 58
+        const val FLOAT = 14
     }
 }

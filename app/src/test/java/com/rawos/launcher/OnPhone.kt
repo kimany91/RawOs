@@ -64,8 +64,9 @@ abstract class OnPhone {
     protected lateinit var root: ViewGroup
     protected val home get() = root.getChildAt(0) as HomeView
     protected val search get() = root.getChildAt(1) as SearchPanel
-    protected val sheet get() = root.getChildAt(2) as Sheet
-    protected val boot get() = root.getChildAt(3) as BootView
+    protected val drawer get() = root.getChildAt(2) as Drawer
+    protected val sheet get() = root.getChildAt(3) as Sheet
+    protected val boot get() = root.getChildAt(4) as BootView
 
     @Before fun setUp() {
         val c = RuntimeEnvironment.getApplication()
@@ -172,7 +173,7 @@ abstract class OnPhone {
     protected fun settle() {
         repeat(10) { run(60) }
         val end = System.nanoTime() + 30_000_000_000L
-        while ((tiles().isEmpty() || tiles().any { it.app?.icon == null }) && System.nanoTime() < end) { Thread.sleep(5); run(1) }
+        while ((tiles().isEmpty() || tiles().any { it.app?.folder == null && it.app?.icon == null }) && System.nanoTime() < end) { Thread.sleep(5); run(1) }
         if (tiles().isEmpty()) fail("apps did not load, home is ${home.width} wide\n" + Thread.getAllStackTraces().filterKeys { it.name.startsWith("pool") }.map { (t, s) -> "$t ${s.take(25).joinToString("\n  ")}" }.joinToString("\n"))
         run(64) // one layout pass for the tiles that just arrived
     }

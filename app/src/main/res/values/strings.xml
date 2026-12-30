@@ -92,4 +92,27 @@
     <string name="clear">Clear</string>
     <string name="hint">SEARCH</string>
     <string name="music">SPOTIFY ↗</string>
+    <string name="memento" translatable="false">Memento Mori</string>
+    <string name="mm_life">LIFE</string>
+    <string name="mm_year">YEAR</string>
+    <string name="mm_day">TODAY</string>
+    <string name="mm_birth">WHEN WERE\nYOU BORN?</string>
+    <string name="mm_start">SHOW MY LIFE</string>
+    <string name="mm_hope">Life expectancy: %1$d years</string>
+    <string name="mm_less">Less</string>
+    <string name="mm_more">More</string>
+    <string name="mm_edit">Born on %1$s, tap to change</string>
+    <string name="mm_of_life">%% OF YOUR LIFE IS OVER</string>
+    <string name="mm_weeks">%1$s weeks lived</string>
+    <string name="mm_left">%1$s left</string>
+    <string name="mm_of_year">DAYS OF %1$d</string>
+    <string name="mm_gone">%1$d%% gone</string>
+    <string name="mm_of_day">LEFT BEFORE MIDNIGHT</string>
+    <string name="mm_minutes">%1$s min</string>
+    <string name="mm_now">NOW</string>
+    <string name="mm_age">age %1$d, week %2$d</string>
+    <string name="mm_days">%1$d d</string>
+    <string name="drawer">DRAWER</string>
+    <string name="drawer_name">Name of the drawer</string>
+    <string name="drawer_empty">Undo this drawer</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.rawos.launcher
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,7 +16,9 @@ import android.view.View
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import android.view.animation.LinearInterpolator
 import java.util.Locale
+import kotlin.math.min
 
 /**
  * A square frame drawn as a raised [Plate].
@@ -30,6 +33,17 @@ abstract class FrameView(c: Context) : View(c) {
     var docked = false
 
     protected val frame = RectF()
+    /** Grows a little on its own, to call for something. */
+    var swell = 0f
+        set(v) { field = v; invalidate() }
+    private var swelling: ValueAnimator? = null
+    /** One movement at a time, or the first to start could be the last to end. */
+    fun swellTo(v: Float) { swelling?.cancel(); swelling = animate(swell, v, 180, { swell = it }) }
+    fun swellBy(ms: Long, end: () -> Unit, step: (Float) -> Unit) { swelling?.cancel(); swelling = animate(0f, 1f, ms, step, end).apply { interpolator = LinearInterpolator() } }
+
+    /** Strength of the frame around the content. */
+    var shell = 1f
+        set(v) { field = v; invalidate() }
     protected val plate = Plate(c)
     var lifted = false
         set(v) { field = v; invalidate() }
@@ -61,13 +75,17 @@ abstract class FrameView(c: Context) : View(c) {
         if (w <= 0 || h <= 0) return
         val x = ((width - w) / 2).toFloat()
         frame.set(x, 0f, x + w, h.toFloat())
+        if (swell != 0f) canvas.scale(1 + 0.12f * swell, 1 + 0.12f * swell, frame.centerX(), frame.centerY())
+        val whole = shell >= 1f
+        val soft = if (whole) 0 else canvas.saveLayerAlpha(frame.left - 4, -4f, frame.right + 4, h + 4f, (shell * 255).toInt())
         plate.draw(canvas, frame, fillColor(), isPressed)
+        if (!whole) { plate.outline(canvas, accent()); canvas.restoreToCount(soft) }
         val save = canvas.save()
         // Center the content on the plate, not on plate and base together
         canvas.translate(0f, plate.face.top - plate.depth / 2)
         drawContent(canvas)
         canvas.restoreToCount(save)
-        plate.outline(canvas, accent())
+        if (whole) plate.outline(canvas, accent())
         drawLabel(canvas, frame.centerX())
     }
 
@@ -91,7 +109,17 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
     /** Letters of the name to highlight. */
     var marks = emptyList<IntRange>()
 
-    override fun accent() = lifted || marked || (highlighted && app?.icon?.mask == false)
+    /** Strength of the label. */
+    var names = 1f
+        set(v) { field = v; invalidate() }
+
+    /** In a new drawer: 0 while the icons are still big, 1 once they are in their places. */
+    var gather = 1f
+        set(v) { field = v; invalidate() }
+    private val small = RectF()
+    private val rest by lazy { Skin.text(Skin.dots, 10f, Paint.Align.CENTER) }
+
+    override fun accent() = lifted || marked || swell > 0.5f || (highlighted && app?.icon?.mask == false)
 
     private var ellipsized: String? = null
     private val icon = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -106,19 +134,47 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
     override fun fillColor() = app?.icon?.takeIf { !it.mask && it.edge != 0 }?.edge ?: if (highlighted) Skin.fg else Skin.tile
 
     override fun drawContent(canvas: Canvas) {
+        app?.folder?.let { drawer(canvas, it.apps); return }
         val i = app?.icon ?: return
+        // Colour icons cover the whole plate, so they need its corners too
+        val m = if (i.mask) 0f else plate.depth / 2
+        small.set(frame.left, m, frame.right, size - m)
+        paint(canvas, i, if (i.mask) frame else small, plate.radius)
+    }
+
+    private fun paint(canvas: Canvas, i: Icon, at: RectF, radius: Float) {
         if (i.mask) {
             icon.shader = null
             icon.color = if (highlighted) Skin.bg else Skin.fg
-            canvas.drawBitmap(i.bitmap, null, frame, icon)
+            canvas.drawBitmap(i.bitmap, null, at, icon)
         } else {
-            // Colour icons cover the whole plate, so they need its corners too
-            move.setTranslate(frame.left, frame.top)
+            val k = at.width() / i.bitmap.width
+            move.setScale(k, k)
+            move.postTranslate(at.left, at.centerY() - at.width() / 2)
             i.shader.setLocalMatrix(move)
             icon.color = Skin.fg
             icon.shader = i.shader
-            val m = plate.depth / 2
-            canvas.drawRoundRect(frame.left, m, frame.right, size - m, plate.radius, plate.radius, icon)
+            canvas.drawRoundRect(at, radius, radius, icon)
+        }
+    }
+
+    /** Four small icons, or three and how many more there are. */
+    private fun drawer(canvas: Canvas, apps: List<App>) {
+        val s = size.toFloat()
+        for (n in 0 until min(4, apps.size)) {
+            val (cx, cy) = slot(n, apps.size, s)
+            val x = frame.left + lerp(s / 2, cx, gather); val y = lerp(s / 2, cy, gather)
+            if (n == 3 && apps.size > 4) {
+                rest.textSize = s * 0.24f
+                rest.color = Skin.mark
+                canvas.drawText("+${apps.size - 3}", x, y - (rest.ascent() + rest.descent()) / 2, rest)
+                continue
+            }
+            // The first was there, the last has just been dropped on it
+            val big = if (apps.size == 2 && n == 0) 1f else if (n == apps.size - 1) 0.62f else SMALL
+            val h = s * lerp(big, SMALL, gather) / 2
+            small.set(x - h, y - h, x + h, y + h)
+            apps[n].icon?.let { paint(canvas, it, small, plate.radius * 0.6f) }
         }
     }
 
@@ -127,7 +183,9 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
         if (docked || lifted) return
         val label = ellipsized
             ?: TextUtils.ellipsize(a.label, text, width - context.dp(8f), TextUtils.TruncateAt.END).toString().also { ellipsized = it }
+        if (names <= 0f) return
         text.color = if (highlighted || Skin.wallpaper) Skin.fg else Skin.dim
+        text.alpha = (255 * names).toInt()
         // Any picture can be behind the name
         if (Skin.wallpaper) text.setShadowLayer(context.dp(3f), 0f, context.dp(0.5f), Skin.bg) else text.clearShadowLayer()
         val y = size + context.dp(17f)
@@ -141,6 +199,12 @@ class TileView(c: Context, var size: Int) : FrameView(c) {
     }
 
     companion object {
+        /** Size of an icon in a drawer, as a share of the frame. */
+        const val SMALL = 0.42f
+        /** Centre of the small icon [n] out of [count], from the corner of a frame of that [size]. */
+        fun slot(n: Int, count: Int, size: Float) =
+            size * (0.5f + if (n % 2 == 0) -0.205f else 0.205f) to size * (0.5f + if (count < 3) 0f else if (n / 2 == 0) -0.205f else 0.205f)
+
         fun labelHeight(c: Context) = c.dp(9f) + c.sp(12f)
     }
 }

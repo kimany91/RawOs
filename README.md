@@ -2,7 +2,7 @@
 
 Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, un seul rouge.
 
-![Accueil, changement de page, recherche, recherche Spotify, icônes en couleur](docs/apercu.png)
+![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori en semaines puis en jours, thème clair en couleur](docs/apercu.png)
 
 (Aperçu produit par les tests, avec des apps factices.)
 
@@ -12,7 +12,10 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 | --- | --- |
 | Glisser à gauche / à droite | Change de page : elle suit le doigt, puis les colonnes se mettent en place en cascade, chacune sur son ressort |
 | Tourner le téléphone d'un coup de poignet | Pareil, vers la droite = page suivante (si le téléphone a un gyroscope) |
-| Glisser vers le haut | Une flèche monte, le fond se floute et la flèche devient la barre de recherche |
+| Glisser vers le haut | Une flèche monte, le fond se floute et la flèche devient la barre de recherche, en bas sous le pouce |
+| Toucher la barre | Elle s'élargit et monte avec le clavier ; Entrée la fait redescendre pour laisser la place aux résultats |
+| Toucher l'heure | Memento mori |
+| Déposer une app sur une autre | Crée un tiroir |
 | Toucher une app | Le logo grossit depuis le centre (0,25 s), puis l'app |
 | Appui long sur une app | Menu (ajouter à l'accueil, retirer…) ; en gardant le doigt et en bougeant, déplace l'app (dock compris) |
 | Appui long sur l'horloge ou un vide, ou app « RawOs » | Réglages |
@@ -21,6 +24,26 @@ L'accueil ne montre que les apps choisies (réglages > **Apps de l'accueil**) ; 
 Pour créer une page, déplacer une app jusqu'au bord droit de l'écran.
 
 Réglages : launcher par défaut, apps de l'accueil, sources de recherche, thème sombre/clair, icônes mono/couleur, fond d'écran, animation, son, rotation.
+
+## Tiroirs
+
+Déposer une app pile sur une autre crée un tiroir ; la déposer entre deux apps la range à cet endroit.
+Le cadre du tiroir grandit pour devenir le panneau, et les petites icônes en sortent.
+
+- Toucher le nom pour le changer. Sans nom, il prend la catégorie commune de ses apps si Android la connaît.
+- Appui long puis glisser : change l'ordre, ou sort l'app si on la tire hors du panneau.
+- Appui long sur le tiroir : le défaire. Il disparaît seul quand il ne reste qu'une app.
+- 20 apps au plus. Marche aussi dans le dock.
+
+## Memento mori
+
+Toucher l'heure (ou l'app « Memento ») demande la date de naissance, puis montre la vie en semaines, un carré chacune : vécues, à venir, et celle en cours en rouge.
+
+- **Vie**, **Année**, **Jour** : les carrés de la semaine en cours se déplient en jours, puis en minutes.
+- Laisser le doigt sur la grille : une loupe donne la date et l'âge.
+- Toucher la date pour la changer, ainsi que la durée de vie prise en compte (80 ans au départ).
+
+La date ne quitte pas le téléphone.
 
 ## Recherche
 
@@ -76,7 +99,9 @@ Utiliser une clé privée avant toute publication sur un store.
 | Fichier | Rôle |
 | --- | --- |
 | `HomeView.kt` | Pages et leurs ressorts, dock, glisser-déposer |
-| `Frames.kt` | Cadres : apps, horloge, date, batterie |
+| `Frames.kt` | Cadres : apps, tiroirs, horloge, date, batterie |
+| `Drawer.kt` | Tiroir ouvert |
+| `MementoActivity.kt`, `MementoGrid.kt`, `Life.kt`, `Wheel.kt` | Memento mori : écran, grille, calcul des semaines, molettes |
 | `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt`, `Results.kt`, `Glyph.kt` | Recherche : panneau, cartes de résultats, pictogrammes |
 | `Flow.kt` | Listes dont le contenu change en douceur |

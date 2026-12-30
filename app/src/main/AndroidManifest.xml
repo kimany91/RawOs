@@ -90,6 +90,21 @@
             </intent-filter>
         </activity>
 
+        <!-- "behind": Android 8 refuses a fixed orientation to a see-through window -->
+        <activity
+            android:name=".MementoActivity"
+            android:configChanges="keyboard|keyboardHidden|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:icon="@mipmap/ic_memento"
+            android:label="@string/memento"
+            android:screenOrientation="behind"
+            android:theme="@style/RawOs.Memento">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".LoginActivity"
             android:excludeFromRecents="true"

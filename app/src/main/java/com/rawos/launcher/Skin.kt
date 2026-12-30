@@ -7,6 +7,9 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.animation.PathInterpolator
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 
 /** Colours, fonts and motion shared by every screen. */
 object Skin {
@@ -46,6 +49,25 @@ fun Context.sp(v: Float) =
     android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
 
 fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** Pulls [at] towards [to], [firm] in radians per second. Under 1, [calm] lets it swing. */
+class Spring(private val firm: Float, private val calm: Float) {
+    var at = 0f
+    var to = 0f
+    var speed = 0f
+
+    fun advance(dt: Float) {
+        val n = max(1, ceil(dt / 0.004f).toInt())
+        repeat(n) {
+            speed += (firm * firm * (to - at) - 2 * calm * firm * speed) * dt / n
+            at += speed * dt / n
+        }
+    }
+
+    /** Within [near] of the end and hardly moving. */
+    fun still(near: Float) = abs(to - at) < near && abs(speed) < near * 30
+    fun rest() { at = to; speed = 0f }
+}
 
 /** Runs [step] from [from] to [to]; [end] is skipped if the animator is cancelled. */
 fun animate(from: Float, to: Float, ms: Long, step: (Float) -> Unit, end: () -> Unit = {}): ValueAnimator =

@@ -1,6 +1,7 @@
 package com.rawos.launcher
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.SearchManager
@@ -8,10 +9,13 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.hardware.Sensor
@@ -22,17 +26,20 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
-import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.SplashScreen
 import kotlin.math.ceil
+import kotlin.math.max
 
 class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var prefs: Prefs
@@ -40,6 +47,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var home: HomeView
     private lateinit var search: SearchPanel
     private lateinit var sheet: Sheet
+    private lateinit var drawer: Drawer
     private lateinit var boot: BootView
     private lateinit var apps: Apps
     private lateinit var finder: Finder
@@ -90,10 +98,26 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         search.logo = ::logo
         search.results.onHome = { start(*it.home.toTypedArray()) }
         search.results.onAllow = ::allow
+        drawer = Drawer(this).apply {
+            onOpen = ::open
+            onMenu = ::menu
+            onProgress = ::blur
+            onName = { f, s -> edit(f) { it.name = s } }
+            onOrder = { f, apps -> edit(f) { b -> val gone = b.keys.filter { k -> k !in apps.map { it.key } }; b.keys.clear(); b.keys += apps.map { it.key } + gone } }
+            onTake = { f, a, x, y -> 
+                edit(f) { it.keys -= a.key }
+                // Has a place already, should anything stop the finger
+                if (!isPlaced(a)) prefs.placed = prefs.placed.orEmpty() + a.key
+                home.take(a, x, y)
+            }
+            onHide = { home.opened = it }
+            onHaul = home::haul
+            onLand = home::land
+        }
         sheet = Sheet(this)
         boot = BootView(this)
         root = FrameLayout(this)
-        for (v in listOf(home, search, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(home, search, drawer, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         applySkin()
 
@@ -102,21 +126,34 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             // Stable insets ignore the keyboard: only search makes room for it
             home.setInsets(i.stableInsetTop, i.stableInsetBottom)
             sheet.setInsets(i.stableInsetTop, i.stableInsetBottom)
-            search.setPadding(0, i.stableInsetTop, 0, i.systemWindowInsetBottom)
+            drawer.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            search.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             i
         }
 
-        home.widgets[0].setOnClickListener { start(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+        // The search bar rides on the keyboard, step by step
+        if (Build.VERSION.SDK_INT >= 30) root.setWindowInsetsAnimationCallback(object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
+            private fun WindowInsetsAnimation.keyboard() = typeMask and WindowInsets.Type.ime() != 0
+            override fun onPrepare(a: WindowInsetsAnimation) { if (a.keyboard()) search.keyboardMoves(true) }
+            override fun onEnd(a: WindowInsetsAnimation) { if (a.keyboard()) search.keyboardMoves(false) }
+            override fun onProgress(i: WindowInsets, running: List<WindowInsetsAnimation>): WindowInsets {
+                if (running.any { it.keyboard() }) search.keyboardAt(max(0, i.getInsets(WindowInsets.Type.ime()).bottom - i.getInsets(WindowInsets.Type.navigationBars()).bottom))
+                return i
+            }
+        })
+
+        home.widgets[0].setOnClickListener { memento(it) }
         home.widgets.forEach { w -> w.setOnLongClickListener { settings(); true } }
         home.widgets[1].setOnClickListener { start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)) }
         home.widgets[2].setOnClickListener { start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
 
-        apps = Apps(this, ::appsLoaded) { home.iconReady(it); search.iconReady(it) }
-        apps.first = { prefs.dock.orEmpty() + prefs.placed.orEmpty() }
+        apps = Apps(this, ::appsLoaded) { home.iconReady(it); search.iconReady(it); drawer.iconReady(it) }
+        apps.first = { prefs.dock.orEmpty() + prefs.placed.orEmpty() + boxes().flatMap { it.keys } }
         apps.onRemoved = { pkg, user ->
             val end = "#" + apps.serial(user)
             fun List<String>?.without() = this?.filterNot { it.startsWith("$pkg/") && it.endsWith(end) }
             prefs.placed = prefs.placed.without(); prefs.dock = prefs.dock.without()
+            save(boxes().onEach { b -> b.keys.retainAll(b.keys.without().orEmpty().toSet()) })
         }
         apps.start()
     }
@@ -148,7 +185,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onStop() {
         super.onStop()
         boot.hide()
-        if (!allowing) search.close(animated = false)
+        if (!allowing) { search.close(animated = false); drawer.close(animated = false) }
     }
 
     /** Home button while already at home. */
@@ -158,7 +195,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         if (intent.action != Intent.ACTION_MAIN) return
         boot.hide()
         sheet.close()
-        if (search.isOpen) search.close() else home.toFirstPage()
+        if (search.isOpen) search.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
     }
 
     @Deprecated("Still the only callback available on every supported version")
@@ -167,6 +204,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             boot.isRunning -> boot.hide()
             sheet.isOpen -> sheet.close()
             search.isOpen -> search.close()
+            drawer.isOpen -> drawer.close()
             else -> home.toFirstPage()
         }
     }
@@ -227,19 +265,66 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     private fun show() {
         val byKey = all.associateBy { it.key }
-        val dock = prefs.dock.orEmpty().filter { it in byKey }
-        val pages = Layout.pages(prefs.placed.orEmpty(), byKey.keys, dock)
-        home.setContent(pages.map { p -> p.mapNotNull(byKey::get) }, dock.mapNotNull(byKey::get))
+        val drawers = boxes().mapNotNull { b ->
+            val inside = b.keys.mapNotNull(byKey::get)
+            if (inside.isEmpty()) null else App(b.key, b.name.ifEmpty { usual(inside) }, ComponentName(packageName, "drawer"), Process.myUserHandle(), true).apply { folder = Folder(inside) }
+        }
+        val items = byKey + drawers.associateBy { it.key }
+        val dock = prefs.dock.orEmpty().filter { it in items }
+        val pages = Layout.pages(prefs.placed.orEmpty(), items.keys, dock)
+        home.setContent(pages.map { p -> p.mapNotNull(items::get) }, dock.mapNotNull(items::get))
+        drawer.refresh(items[drawer.folder?.key])
         search.setApps(all)
     }
 
-    private fun isPlaced(app: App) = app.key in prefs.placed.orEmpty() || app.key in prefs.dock.orEmpty()
+    private fun isPlaced(app: App) = app.key in prefs.placed.orEmpty() || app.key in prefs.dock.orEmpty() || boxes().any { app.key in it.keys }
+
+    // Drawers
+
+    private fun boxes() = prefs.boxes.orEmpty().mapNotNull(Box::parse)
+
+    /** Saves the drawers. One that has a single app left gives its place back to it. */
+    private fun save(boxes: List<Box>) {
+        for (b in boxes) if (b.keys.size < 2) {
+            fun List<String>.swap() = flatMap { if (it == b.key) b.keys else listOf(it) }
+            prefs.placed = prefs.placed?.swap(); prefs.dock = prefs.dock?.swap()
+        }
+        prefs.boxes = boxes.filter { it.keys.size > 1 }.map { it.toString() }
+    }
+
+    /** Name of a drawer until it gets one: what its apps have in common, if the system knows. */
+    @SuppressLint("WrongConstant") // The kind is the category the system gave
+    private fun usual(apps: List<App>): String {
+        val kind = apps.first().kind
+        val name = if (kind >= 0 && apps.all { it.kind == kind }) ApplicationInfo.getCategoryTitle(this, kind)?.toString().orEmpty() else ""
+        return name.takeIf { it.length in 1..14 } ?: getString(R.string.drawer)
+    }
+
+    private fun edit(drawer: App, change: (Box) -> Unit) {
+        save(boxes().onEach { if (it.key == drawer.key) change(it) })
+        show()
+    }
+
+    override fun merged(app: App, target: App, pages: List<List<App>>, dock: List<App>) {
+        arranged(pages, dock)
+        val all = boxes()
+        val old = all.firstOrNull { it.key == target.key }
+        if (old != null) { old.keys += app.key; save(all) } else {
+            val b = Box(Box.fresh(all), "", mutableListOf(target.key, app.key))
+            fun List<String>?.swap() = this?.map { if (it == target.key) b.key else it }
+            prefs.placed = prefs.placed.swap(); prefs.dock = prefs.dock.swap()
+            save(all + b)
+        }
+        show()
+        home.pop(old?.key ?: boxes().first { app.key in it.keys }.key)
+    }
 
     /** Adds an app after the last one, or takes it off the home screen. It always stays in search. */
     private fun place(app: App, on: Boolean) {
         if (on) prefs.placed = prefs.placed.orEmpty() + app.key else {
             prefs.placed = prefs.placed.orEmpty() - app.key
             prefs.dock = prefs.dock.orEmpty() - app.key
+            save(boxes().onEach { it.keys -= app.key })
         }
         show()
     }
@@ -274,14 +359,18 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     }.map { it.key }.distinct()
 
     override fun arranged(pages: List<List<App>>, dock: List<App>) {
-        val here = all.map { it.key }.toSet()
+        val here = all.map { it.key }.toSet() + boxes().map { it.key }
         prefs.placed = Layout.save(pages.map { p -> p.map { it.key } }, Layout.missing(prefs.placed.orEmpty(), here))
         prefs.dock = dock.map { it.key }
     }
 
     override fun open(app: App, tile: View) {
         if (boot.isRunning) return
-        if (app.component.packageName == packageName) { settings(); return }
+        if (app.folder != null) { drawer.open(app, tile as TileView, home.columns, home.gap, home.margin); return }
+        if (app.component.packageName == packageName) {
+            if (app.component.className == MementoActivity::class.java.name) memento(tile) else settings()
+            return
+        }
         if (search.isOpen) { search.keyboard(false); finder.used(app.key) }
         if (!prefs.boot || !ValueAnimator.areAnimatorsEnabled()) { launch(app, tile); return }
         boot.play(app, onLand = { if (prefs.sound && audible()) chime.play() }) { launch(app, tile) }
@@ -299,6 +388,15 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             boot.hide()
             Toast.makeText(this, R.string.cant_open, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Grows out of the frame [from] was drawn in, without any animation of the system. */
+    private fun memento(from: View) {
+        val at = IntArray(2).also(from::getLocationInWindow)
+        val side = if (from is TileView) from.size else 0
+        val inset = if (side > 0) (from.width - side) / 2 else 0
+        val bounds = Rect(at[0] + inset, at[1], at[0] + from.width - inset, at[1] + if (side > 0) side else from.height)
+        startActivity(Intent(this, MementoActivity::class.java).apply { sourceBounds = bounds }, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
     }
 
     private fun audible() = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL
@@ -410,6 +508,20 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun openSearch() = search.open()
 
     override fun menu(app: App) {
+        if (app.folder != null) {
+            sheet.show(app.label, listOf(Sheet.Row(getString(R.string.drawer_empty)) {
+                // Its apps take its place, in order
+                val b = boxes().firstOrNull { it.key == app.key } ?: return@Row
+                fun List<String>?.swap() = this?.flatMap { if (it == b.key) b.keys else listOf(it) }
+                if (b.key in prefs.dock.orEmpty() && prefs.dock.orEmpty().size - 1 + b.keys.size > home.columns) {
+                    prefs.dock = prefs.dock.orEmpty() - b.key
+                    prefs.placed = prefs.placed.orEmpty() + b.keys
+                } else { prefs.placed = prefs.placed.swap(); prefs.dock = prefs.dock.swap() }
+                save(boxes().filter { it.key != b.key })
+                show()
+            }))
+            return
+        }
         val placed = isPlaced(app)
         val rows = mutableListOf(
             Sheet.Row(getString(if (placed) R.string.menu_remove else R.string.menu_add)) { place(app, !placed) },
@@ -473,7 +585,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun onSensorChanged(e: SensorEvent) {
         val dir = flick.feed(e.values[1], e.timestamp)
-        if (dir != 0 && !search.isOpen && !sheet.isOpen && !boot.isRunning && focused) home.turn(dir)
+        if (dir != 0 && !search.isOpen && !drawer.isOpen && !sheet.isOpen && !boot.isRunning && focused) home.turn(dir)
     }
 
     /** False while the notification shade or a dialog is on top. */

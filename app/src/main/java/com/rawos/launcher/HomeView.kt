@@ -16,8 +16,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
@@ -33,6 +35,8 @@ class HomeView(c: Context) : ViewGroup(c) {
         fun searchDrag(distance: Float)
         fun searchRelease(distance: Float, velocity: Float)
         fun openSearch()
+        /** [app] was dropped on [target], another app or a drawer. */
+        fun merged(app: App, target: App, pages: List<List<App>>, dock: List<App>)
     }
 
     var listener: Listener? = null
@@ -125,6 +129,10 @@ class HomeView(c: Context) : ViewGroup(c) {
         requestLayout()
     }
 
+    /** Key of the drawer that is open: its tile has become the panel. */
+    var opened: String? = null
+        set(v) { field = v; place() }
+
     fun setContent(pages: List<List<App>>, dock: List<App>) {
         endDrag()
         home = pages.mapTo(ArrayList()) { ArrayList(it) }
@@ -132,19 +140,48 @@ class HomeView(c: Context) : ViewGroup(c) {
         this.dock = ArrayList(dock)
         val keep = (home.flatten() + dock).toSet()
         tiles.keys.filter { it !in keep }.forEach { removeView(tiles.remove(it)) }
-        for (a in keep) if (a !in tiles) {
-            val t = TileView(context, size)
-            t.app = a
-            t.setOnClickListener { listener?.open(a, t) }
-            t.setOnLongClickListener { lift(t); true }
-            tiles[a] = t
-            addView(t)
-        }
+        for (a in keep) if (a !in tiles) add(a)
         arrange(false)
         requestLayout()
     }
 
-    fun iconReady(app: App) { tiles[app]?.invalidate() }
+    private fun add(a: App) = TileView(context, size).also { t ->
+        t.app = a
+        t.setOnClickListener { listener?.open(a, t) }
+        t.setOnLongClickListener { lift(t); true }
+        tiles[a] = t
+        addView(t)
+    }
+
+    fun iconReady(app: App) { for ((a, t) in tiles) if (a === app || a.folder?.apps?.contains(app) == true) t.invalidate() }
+
+    /** A drawer has just been made or filled: its icons fall into place. */
+    fun pop(key: String) {
+        val t = tiles.entries.firstOrNull { it.key.key == key }?.value ?: return
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        t.swellBy(420, { t.gather = 1f; t.swell = 0f }) { t.gather = Skin.ease.getInterpolation(it); t.swell = (1 - it) * (1 - it) * cos(it * 7f) }
+    }
+
+    /** Takes [app] from an open drawer, already under the finger. */
+    fun take(app: App, x: Float, y: Float) {
+        home[page].add(app)
+        val t = tiles[app] ?: add(app)
+        arrange(true)
+        held = t
+        t.lifted = true
+        // It may be new here: ready before the next layout, or it would be missing under the finger
+        fun exact(n: Int) = MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY)
+        t.measure(exact(size + gap), exact(size + label.toInt()))
+        t.layout(0, 0, t.measuredWidth, t.measuredHeight)
+        t.visibility = VISIBLE
+        t.bringToFront()
+        mode = Mode.DRAG
+        grabX = (size + gap) / 2f; grabY = size / 2f
+        haul(x, y)
+    }
+
+    fun haul(x: Float, y: Float) = dragTo(x, y)
+    fun land() { mode = Mode.NONE; drop() }
 
     // ---- Geometry -------------------------------------------------------------------------
 
@@ -317,17 +354,19 @@ class HomeView(c: Context) : ViewGroup(c) {
             val v = getChildAt(i) as FrameView
             if (v === held && mode == Mode.DRAG) continue
             v.translationY = v.gy
-            if (v.docked) { v.pose(0f); v.translationX = v.gx; v.visibility = VISIBLE; continue }
+            if (v.docked) { v.pose(0f); v.translationX = v.gx; v.visibility = if (v.gone()) INVISIBLE else VISIBLE; continue }
             val first = v.page * columns + v.col
             val last = first + v.span - 1
             if (last >= scroll.size) { v.visibility = INVISIBLE; continue }
             val at = (scroll[first] + scroll[last]) / 2
             v.translationX = v.gx - at
             v.pose(min(1f, abs(v.page * width - at) / width))
-            v.visibility = if (v.translationX + v.measuredWidth > 0 && v.translationX < width) VISIBLE else INVISIBLE
+            v.visibility = if (!v.gone() && v.translationX + v.measuredWidth > 0 && v.translationX < width) VISIBLE else INVISIBLE
         }
         invalidate()
     }
+
+    private fun FrameView.gone() = opened != null && (this as? TileView)?.app?.key == opened
 
     /** Everything still, on page [at]. */
     private fun rest(at: Int) {
@@ -517,10 +556,50 @@ class HomeView(c: Context) : ViewGroup(c) {
         t.translationX = x - grabX
         t.translationY = y - grabY
         t.pose(0f)
+        t.scaleX = shrink; t.scaleY = shrink
         if (edge() == 0) removeCallbacks(flipEdge)
         else if (wasEdge == 0 || !flipPending) { flipPending = true; removeCallbacks(flipEdge); postDelayed(flipEdge, 450) }
         if (edge() == 0) flipPending = false
-        if (!ticking && edge() == 0) reorder(t, false)
+        if (ticking || edge() != 0) { aim(null); return }
+        val over = under(t)
+        aim(over)
+        if (over != null) { removeCallbacks(shift); slot = -1; return }
+        // Tiles make way only after a short stop, or none could ever be dropped on another
+        val s = slot(t)
+        if (s != slot) { slot = s; removeCallbacks(shift); postDelayed(shift, 130) }
+    }
+
+    /** The tile that would take the held one in. */
+    private var into: TileView? = null
+    private var shrink = 1f
+    private var shrinking: ValueAnimator? = null
+    private var slot = -1
+    private val shift = Runnable { if (mode == Mode.DRAG && into == null && !ticking) held?.let { reorder(it, false) } }
+
+    private fun under(t: TileView): TileView? {
+        if (t.app?.folder != null) return null
+        val x = t.translationX + t.width / 2f; val y = t.translationY + size / 2f
+        return tiles.values.firstOrNull {
+            it !== t && it.visibility == VISIBLE && (it.docked || it.page == page) && (it.app?.folder?.apps?.size ?: 0) < Box.MOST &&
+                hypot(it.translationX + it.width / 2f - x, it.translationY + size / 2f - y) < size * 0.36f
+        }
+    }
+
+    private fun slot(t: TileView): Int {
+        val col = floor((t.translationX + t.width / 2f - margin + gap / 2f) / (size + gap)).toInt()
+        val y = t.translationY + size / 2f
+        return if (y > dockTop - context.dp(12f)) 1000 + col else floor((y - if (page == 0) firstRow else gridTop) / rowStep).toInt() * columns + col
+    }
+
+    /** The target swells and the held tile gets small enough to fit in. */
+    private fun aim(over: TileView?) {
+        val was = into
+        if (over === was) return
+        into = over
+        was?.swellTo(0f)
+        over?.let { it.swellTo(1f); performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        shrinking?.cancel()
+        shrinking = animate(shrink, if (over != null) 0.62f else 1f, 180, { shrink = it; held?.run { scaleX = it; scaleY = it } })
     }
 
     private var flipPending = false
@@ -567,6 +646,16 @@ class HomeView(c: Context) : ViewGroup(c) {
 
     private fun drop() {
         val t = held ?: return
+        removeCallbacks(shift)
+        val target = into?.app
+        val app = t.app
+        if (target != null && app != null) {
+            endDrag()
+            home.forEach { it.remove(app) }
+            dock.remove(app)
+            listener?.merged(app, target, home.filterIndexed { i, p -> i == 0 || p.isNotEmpty() }.map { it.toList() }, dock.toList())
+            return
+        }
         reorder(t, true)
         // Glide from under the finger to the slot
         val x = t.translationX + if (t.docked) 0f else page * width.toFloat()
@@ -586,7 +675,11 @@ class HomeView(c: Context) : ViewGroup(c) {
     private fun endDrag() {
         removeCallbacks(flipEdge)
         flipPending = false
-        held?.lifted = false
+        removeCallbacks(shift)
+        slot = -1
+        aim(null)
+        shrinking?.cancel(); shrink = 1f
+        held?.run { lifted = false; pose(0f) }
         held = null
     }
 

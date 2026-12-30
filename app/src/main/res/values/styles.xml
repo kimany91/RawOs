@@ -11,6 +11,13 @@
         <item name="android:windowContentTransitions">false</item>
     </style>
 
+    <!-- See-through, to grow out of the clock and go back into it -->
+    <style name="RawOs.Memento">
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="SearchInput">
         <item name="android:textCursorDrawable">@drawable/cursor</item>
         <item name="android:focusable">true</item>

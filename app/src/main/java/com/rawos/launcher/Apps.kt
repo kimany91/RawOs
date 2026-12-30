@@ -22,6 +22,8 @@ import java.util.concurrent.Executors
 class App(val key: String, val label: String, val component: ComponentName, val user: UserHandle, val system: Boolean, val kind: Int = -1) {
     val search = Search.normalize(label)
     var icon: Icon? = null
+    /** Not an app then, but a drawer full of them. */
+    var folder: Folder? = null
 }
 
 /** [mask] icons are alpha only and tinted when drawn; colour icons cover the frame and [edge] is their border colour. */
@@ -109,7 +111,7 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
             for ((app, info) in apps.sortedBy { rank[it.first.key] ?: Int.MAX_VALUE }) {
                 if (gen != generation) return@execute
                 val icon = runCatching {
-                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(R.drawable.ic_mono)!!, Color.WHITE, size, false)
+                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(if (app.component.className == MementoActivity::class.java.name) R.drawable.ic_memento_mono else R.drawable.ic_mono)!!, Color.WHITE, size, false)
                     else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color, dark) }
                         ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color, dark)
                 }.getOrNull() ?: continue

@@ -89,7 +89,6 @@ class Results(c: Context) : ScrollView(c) {
                 }
             }) { v ->
                 (v as TileView).marks = Search.marks(a.label, query)
-                v.highlighted = a === apps.first()
                 v.setOnClickListener { onOpen(a, v) }
                 v.invalidate()
             }

@@ -205,7 +205,8 @@ class LauncherTest : OnPhone() {
     @Test fun `dragging reorders and the order survives`() {
         val a = visible()[0]; val c = visible()[2]
         val (x0, y0) = center(tile(a)); val (x1, y1) = center(tile(c))
-        swipe(x0, y0, x1, y1, hold = true) { shot("drag") }
+        // Between two tiles: right on one, it would go in a drawer with it
+        swipe(x0, y0, x1 + 32, y1, hold = true) { shot("drag") }
         settle()
         assertEquals(a, visible()[2])
         assertEquals(tile(a).app!!.key, Prefs(activity).placed!![2])
@@ -264,6 +265,49 @@ class LauncherTest : OnPhone() {
         run(32)
         val after = real("blur_1")
         assertTrue("${sharp(before)} then ${sharp(after)}", sharp(after) * 10 < sharp(before))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun keyboard(px: Int) = root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setSystemWindowInsets(android.graphics.Insets.of(0, 0, 0, px)).build())
+
+    @Test fun `the bar waits under the thumb, rides on the keyboard and comes back down on enter`() {
+        activity.openSearch(); settle()
+        val field = search.findViewsOfType<EditText>().first()
+        val box = field.parent as View
+        fun top() = box.top + box.translationY
+        val low = top()
+        shot("bar_rest")
+        assertTrue("near the bottom: $low", low > home.height * 0.85f)
+        assertFalse(field.isCursorVisible)
+        val k = (home.height * 0.36f).toInt()
+
+        // The thumb touches it, the keyboard comes: the bar goes up with it and hops a little
+        val d = activity.resources.displayMetrics.density
+        val t = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, 196f, (low + box.height / 2) / d, t); run(50); touch(MotionEvent.ACTION_UP, 196f, (low + box.height / 2) / d, t)
+        assertTrue(field.isFocused)
+        keyboard(k)
+        var best = low
+        for (i in 1..40) { run(16); best = minOf(best, top()); if (i in listOf(3, 6, 10, 16)) shot("bar_up_$i") }
+        settle(); shot("bar_up")
+        assertEquals(low - k, top(), 1f)
+        assertTrue("hops: ${low - k - best}", low - k - best in 4f..80f)
+        assertTrue(field.isCursorVisible)
+        field.setText("me"); settle(); shot("bar_typed")
+
+        // Enter: back down, the results have the whole screen, the words stay
+        field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+        keyboard(0)
+        for (i in 1..12) { run(16); if (i in listOf(4, 8, 12)) shot("bar_down_$i") }
+        settle(); shot("bar_results")
+        assertTrue(search.isOpen); assertTrue(started.isEmpty())
+        assertEquals(low, top(), 1f); assertEquals("me", field.text.toString())
+
+        // And again
+        keyboard(k); settle(); assertEquals(low - k, top(), 1f)
+        keyboard(0); settle()
+        @Suppress("DEPRECATION") activity.onBackPressed(); settle()
+        assertFalse(search.isOpen)
     }
 
     @Config(sdk = [34, 35, 36])

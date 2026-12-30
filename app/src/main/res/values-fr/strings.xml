@@ -91,4 +91,26 @@
     <string name="clear">Effacer</string>
     <string name="hint">RECHERCHER</string>
     <string name="music">SPOTIFY ↗</string>
+    <string name="mm_life">VIE</string>
+    <string name="mm_year">ANNÉE</string>
+    <string name="mm_day">JOUR</string>
+    <string name="mm_birth">TA DATE DE\nNAISSANCE</string>
+    <string name="mm_start">VOIR MA VIE</string>
+    <string name="mm_hope">Espérance de vie : %1$d ans</string>
+    <string name="mm_less">Moins</string>
+    <string name="mm_more">Plus</string>
+    <string name="mm_edit">Naissance le %1$s, toucher pour changer</string>
+    <string name="mm_of_life">%% DE TA VIE EST PASSÉ</string>
+    <string name="mm_weeks">%1$s semaines vécues</string>
+    <string name="mm_left">reste %1$s</string>
+    <string name="mm_of_year">JOURS DE %1$d</string>
+    <string name="mm_gone">%1$d %% passés</string>
+    <string name="mm_of_day">AVANT MINUIT</string>
+    <string name="mm_minutes">%1$s min</string>
+    <string name="mm_now">MAINTENANT</string>
+    <string name="mm_age">%1$d ans, semaine %2$d</string>
+    <string name="mm_days">%1$d j</string>
+    <string name="drawer">TIROIR</string>
+    <string name="drawer_name">Nom du tiroir</string>
+    <string name="drawer_empty">Défaire ce tiroir</string>
 </resources>

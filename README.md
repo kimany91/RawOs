@@ -2,7 +2,7 @@
 
 Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, une seule couleur vive, rouge ou au choix.
 
-![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori, choix de la couleur en sombre puis en clair](docs/apercu.png)
+![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori, TASK, serment, choix de la couleur](docs/apercu.png)
 
 (Aperçu produit par les tests, avec des apps factices.)
 
@@ -11,6 +11,7 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 | Geste | Effet |
 | --- | --- |
 | Glisser à gauche / à droite | Change de page : elle suit le doigt, puis les colonnes se mettent en place en cascade, chacune sur son ressort |
+| Glisser vers la droite depuis la première page | TASK, les torches |
 | Tourner le téléphone d'un coup de poignet | Pareil, vers la droite = page suivante (si le téléphone a un gyroscope) |
 | Glisser vers le haut | Une flèche monte, le fond se floute et la flèche devient la barre de recherche, en bas sous le pouce |
 | Toucher la barre | Elle s'élargit et monte avec le clavier ; Entrée la fait redescendre pour laisser la place aux résultats |
@@ -30,17 +31,32 @@ Réglages : launcher par défaut, apps de l'accueil, sources de recherche, thèm
 Réglages > **Couleur** : 80 nuances en 10 familles (vert sauge, vert pomme, bleu ciel, rose poudré, néon…). Elle remplace le rouge partout, l'accueil changeant en direct derrière le panneau.
 
 - Une nuance qui se fondrait dans le thème sombre ou clair est ajustée juste assez pour rester visible.
-- Restent rouges, parce qu'ils alertent : la batterie faible et les appels manqués. L'icône de RawOs dans les autres apps du système ne change pas non plus.
+- Restent rouges, parce qu'ils alertent : la batterie faible, les appels manqués et les croix de TASK. L'icône de RawOs dans les autres apps du système ne change pas non plus.
 
 ## Tiroirs
 
 Déposer une app pile sur une autre crée un tiroir ; la déposer entre deux apps la range à cet endroit.
-Le cadre du tiroir grandit pour devenir le panneau, et les petites icônes en sortent.
+Le cadre du tiroir grandit jusqu'au milieu de l'écran (0,3 s), et les petites icônes en sortent.
 
 - Toucher le nom pour le changer. Sans nom, il prend la catégorie commune de ses apps si Android la connaît.
 - Appui long puis glisser : change l'ordre, ou sort l'app si on la tire hors du panneau.
 - Appui long sur le tiroir : le défaire. Il disparaît seul quand il ne reste qu'une app.
 - 20 apps au plus. Marche aussi dans le dock.
+
+## TASK
+
+À gauche de la première page. Chaque tâche est une torche : sa flamme, de la couleur choisie, faiblit jusqu'à l'échéance.
+
+- **Créer** : un titre, ce que l'on jure (« fait 1 séance de salle ») et une cadence : tous les jours, jours précis, tant de fois par semaine ou par mois.
+- **Raviver** : faire l'action, puis toucher « Je jure avoir… ». Une fois par jour au plus.
+- **Haut et bas** pour passer d'une torche à l'autre. En haut, le nombre de torches allumées ; une petite flamme près des points de l'accueil prend la couleur quand l'une attend.
+- **Épingle** : cette torche est la première à l'ouverture.
+- **Série** : +1 à chaque serment, retour à zéro à la première échéance manquée. Le jour de création ne compte jamais comme manqué.
+- **Calendrier** : une flamme les jours tenus, une croix rouge les jours manqués. Pour « 3× par semaine », la croix tombe le jour où ce n'est plus rattrapable.
+- **Rappels** le dernier jour, vers 19 h puis 22 h. Android peut les décaler un peu pour économiser la batterie.
+- « … » : modifier, annuler le serment du jour, supprimer.
+
+Rien ne quitte le téléphone, sauf la sauvegarde Android si elle est activée.
 
 ## Memento mori
 
@@ -110,6 +126,8 @@ Utiliser une clé privée avant toute publication sur un store.
 | `Drawer.kt` | Tiroir ouvert |
 | `Skin.kt`, `Palette.kt` | Couleurs, polices, mouvements ; choix de la couleur secondaire |
 | `MementoActivity.kt`, `MementoGrid.kt`, `Life.kt`, `Wheel.kt` | Memento mori : écran, grille, calcul des semaines, molettes |
+| `Tasks.kt`, `TorchView.kt`, `TaskForm.kt`, `Flame.kt` | TASK : page, torche et calendrier, création, dessin du feu |
+| `Task.kt`, `TaskAlarm.kt` | TASK : règles des séries, enregistrement, rappels |
 | `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt`, `Results.kt`, `Glyph.kt` | Recherche : panneau, cartes de résultats, pictogrammes |
 | `Flow.kt` | Listes dont le contenu change en douceur |

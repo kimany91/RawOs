@@ -5,6 +5,7 @@ import android.animation.ArgbEvaluator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.NotificationManager
 import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
@@ -39,6 +40,9 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.SplashScreen
+import java.time.LocalDate
+import java.time.LocalDateTime
+import android.Manifest
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -49,6 +53,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var search: SearchPanel
     private lateinit var sheet: Sheet
     private lateinit var drawer: Drawer
+    private lateinit var tasks: Tasks
     private lateinit var boot: BootView
     private lateinit var apps: Apps
     private lateinit var finder: Finder
@@ -115,10 +120,18 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             onHaul = home::haul
             onLand = home::land
         }
+        tasks = Tasks(this, Torches(this)).apply {
+            onProgress = { p ->
+                home.translationX = p * home.width
+                home.visibility = if (p >= 1f) View.INVISIBLE else View.VISIBLE
+            }
+            onChange = ::flames
+            onMenu = ::menu
+        }
         sheet = Sheet(this)
         boot = BootView(this)
         root = FrameLayout(this)
-        for (v in listOf(home, search, drawer, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(home, search, drawer, tasks, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         applySkin()
 
@@ -128,6 +141,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             home.setInsets(i.stableInsetTop, i.stableInsetBottom)
             sheet.setInsets(i.stableInsetTop, i.stableInsetBottom)
             drawer.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            tasks.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             search.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             i
         }
@@ -157,6 +171,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             save(boxes().onEach { b -> b.keys.retainAll(b.keys.without().orEmpty().toSet()) })
         }
         apps.start()
+        reach(intent)
     }
 
     override fun onDestroy() {
@@ -174,6 +189,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         boot.hide()
         clock.post(tick)
         listen()
+        flames()
     }
 
     override fun onPause() {
@@ -193,10 +209,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Back from signing in, rather than the home button
-        if (intent.action != Intent.ACTION_MAIN) return
+        if (reach(intent) || intent.action != Intent.ACTION_MAIN) return
         boot.hide()
         sheet.close()
-        if (search.isOpen) search.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
+        if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
     }
 
     @Deprecated("Still the only callback available on every supported version")
@@ -205,6 +221,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             boot.isRunning -> boot.hide()
             sheet.isOpen -> sheet.close()
             search.isOpen -> search.close()
+            tasks.form.isOpen -> tasks.form.close()
+            tasks.isOpen -> tasks.close()
             drawer.isOpen -> drawer.close()
             else -> home.toFirstPage()
         }
@@ -225,6 +243,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         window.decorView.systemUiVisibility = ui
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         search.applySkin()
+        tasks.applySkin()
         repaint()
     }
 
@@ -244,6 +263,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         recoloring = animate(0f, 1f, 260, { Skin.chosen = mix.evaluate(it, from, to) as Int; repaint(); step() }) {
             Skin.chosen = to
             search.applySkin()
+            tasks.applySkin()
             apps.recolor()
             step()
         }
@@ -535,6 +555,47 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun searchRelease(distance: Float, velocity: Float) = search.release(distance, velocity)
     override fun openSearch() = search.open()
 
+    // ---- Torches --------------------------------------------------------------------------
+
+    override fun taskDrag(distance: Float) = tasks.drag(distance)
+    override fun taskRelease(distance: Float, velocity: Float) = tasks.release(distance, velocity)
+    override fun openTasks() = tasks.open()
+
+    /** From a warning: straight to the flame that is dying. */
+    private fun reach(i: Intent?): Boolean {
+        if (i?.action != TaskAlarm.OPEN) return false
+        i.action = null
+        sheet.close(); search.close(animated = false); drawer.close(animated = false)
+        root.post { tasks.open(i.getIntExtra(TaskAlarm.ID, 0)) }
+        return true
+    }
+
+    /** Plans the warnings again, and tells the home screen whether a flame waits. */
+    private fun flames() {
+        TaskAlarm.check(this)
+        val now = LocalDateTime.now()
+        home.calls = tasks.torches.all.any { it.fire(now).canSwear }
+        if (Build.VERSION.SDK_INT >= 33 && tasks.torches.all.isNotEmpty() && !prefs.warned && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.warned = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
+        }
+    }
+
+    private fun menu(task: Task) {
+        val rows = mutableListOf(
+            Sheet.Row(getString(if (task.pinned) R.string.tk_unpin else R.string.tk_pin)) { tasks.pin(task) },
+            Sheet.Row(getString(R.string.tk_change)) { tasks.edit(task) },
+        )
+        if (LocalDate.now() in task.done) rows += Sheet.Row(getString(R.string.tk_undo)) { tasks.unswear(task) }
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) rows += Sheet.Row(getString(R.string.tk_warnings)) {
+            start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        rows += Sheet.Row(getString(R.string.tk_delete), closes = false) {
+            sheet.show(task.title, listOf(Sheet.Row(getString(R.string.tk_delete)) { tasks.remove(task) }, Sheet.Row(getString(R.string.tk_keep)) {}), getString(R.string.tk_delete_note))
+        }
+        sheet.show(task.title, rows)
+    }
+
     override fun menu(app: App) {
         if (app.folder != null) {
             sheet.show(app.label, listOf(Sheet.Row(getString(R.string.drawer_empty)) {
@@ -614,7 +675,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun onSensorChanged(e: SensorEvent) {
         val dir = flick.feed(e.values[1], e.timestamp)
-        if (dir != 0 && !search.isOpen && !drawer.isOpen && !sheet.isOpen && !boot.isRunning && focused) home.turn(dir)
+        if (dir != 0 && !search.isOpen && !drawer.isOpen && !sheet.isOpen && !boot.isRunning && focused) { if (!tasks.isOpen) home.turn(dir) else if (dir > 0 && !tasks.form.isOpen) tasks.close() }
     }
 
     /** False while the notification shade or a dialog is on top. */

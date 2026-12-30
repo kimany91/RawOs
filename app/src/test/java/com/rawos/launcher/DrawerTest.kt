@@ -70,6 +70,8 @@ class DrawerTest : OnPhone() {
         assertEquals(View.INVISIBLE, folders().single().visibility)
         val v = tiles(drawer)
         assertEquals(6, v.size)
+        assertEquals("in the middle", root.width / 2f, drawer.now.centerX(), 2f)
+        assertEquals("in the middle", root.height / 2f, drawer.now.centerY(), root.height * 0.03f)
         assertTrue(v.all { it.alpha == 1f && it.scaleX in 0.999f..1.001f && it.drawnLeft() >= 0 && it.drawnRight() <= root.width })
 
         // Apps open from it, and it is shut afterwards
@@ -90,6 +92,15 @@ class DrawerTest : OnPhone() {
         val t = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, 200f, 30f, t); run(40); touch(MotionEvent.ACTION_UP, 200f, 30f, t); settle()
         assertFalse(drawer.isOpen)
+    }
+
+    @Test fun `it is there at once, and in the middle even from the dock`() {
+        val n = visible(); merge(n[0], tile("Chrome"))
+        folders().single().performClick(); run(320)
+        assertTrue(tiles(drawer).all { it.alpha == 1f && it.scaleX in 0.999f..1.001f })
+        assertEquals(root.height / 2f, drawer.now.centerY(), root.height * 0.03f)
+        @Suppress("DEPRECATION") activity.onBackPressed(); run(230)
+        assertEquals(View.GONE, drawer.visibility)
     }
 
     @Test fun `it takes a name, and keeps it`() {

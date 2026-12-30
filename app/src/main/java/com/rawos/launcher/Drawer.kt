@@ -44,7 +44,7 @@ class Box(val key: String, var name: String, val keys: MutableList<String>) {
 
 /**
  * An open drawer. The frame of its tile grows into the panel while the small icons fly out to
- * their places, on the same columns as the home screen, and everything goes back the same way.
+ * their places in the middle of the screen, and everything goes back the same way.
  * An app carried out of the panel is handed over to the home screen without letting go.
  */
 class Drawer(c: Context) : FrameLayout(c) {
@@ -78,6 +78,8 @@ class Drawer(c: Context) : FrameLayout(c) {
     private var gap = 0
     private var margin = 0
     private var columns = 4
+    // Columns, gap and margin of the home screen
+    private var grid = Triple(4, 0, 0)
     private var rowStep = 0f
     private val header = c.dp(64f)
 
@@ -125,13 +127,14 @@ class Drawer(c: Context) : FrameLayout(c) {
     fun open(folder: App, from: TileView, columns: Int, gap: Int, margin: Int) {
         if (isOpen || size(folder) == 0) return
         this.folder = folder
-        this.columns = columns; this.gap = gap; this.margin = margin
+        grid = Triple(columns, gap, margin)
         size = from.size
         val at = IntArray(2).also(from::getLocationInWindow)
         val me = IntArray(2).also((parent as View)::getLocationInWindow)
         val x = at[0] - me[0] + (from.width - size) / 2f; val y = (at[1] - me[1]).toFloat()
         this.from.set(x, y, x + size, y + size)
         apps = ArrayList(folder.folder!!.apps)
+        spread()
         tiles.values.forEach(::removeView); tiles.clear()
         for (a in apps) tiles[a] = tile(a)
         title.setText(folder.label); title.setTextColor(Skin.fg); title.setHintTextColor(Skin.dim)
@@ -163,6 +166,7 @@ class Drawer(c: Context) : FrameLayout(c) {
         val was = tiles.values.associateWith { it.gx to it.gy }
         tiles.clear()
         apps = ArrayList(next)
+        spread()
         for (a in next) tiles[a] = old[a.key]?.also { it.app = a } ?: tile(a)
         old.values.filter { it !in tiles.values }.forEach(::removeView)
         shape()
@@ -174,7 +178,20 @@ class Drawer(c: Context) : FrameLayout(c) {
 
     private fun size(a: App) = a.folder?.apps?.size ?: 0
 
-    /** Lays the panel out as close to its tile as the screen allows. */
+    /** Three columns with room around them, or those of the home screen for a full drawer. */
+    private fun spread() {
+        if (apps.size > 9 || grid.first < 4) { columns = grid.first; gap = grid.second; margin = grid.third }
+        else {
+            columns = 3
+            val w = (parent as View).width
+            val step = min(w * 0.8f / 3, size * 1.75f).toInt()
+            gap = step - size
+            margin = (w - 3 * step) / 2 + gap / 2
+        }
+        for (v in tiles.values) { v.layoutParams = v.layoutParams.also { it.width = size + gap } }
+    }
+
+    /** The panel stands in the middle of the screen, wherever its tile is. */
     private fun shape() {
         val p = parent as View
         val rows = (apps.size + columns - 1) / columns
@@ -182,8 +199,8 @@ class Drawer(c: Context) : FrameLayout(c) {
         val room = p.height - top - bottom - context.dp(32f) - header - context.dp(18f)
         rowStep = min(cell + context.dp(14f), room / max(1, rows))
         val h = header + rows * rowStep + context.dp(6f)
-        val side = margin - min(context.dp(16f), margin - context.dp(8f))
-        val y = (from.centerY() - h / 2).coerceIn(top + context.dp(16f), max(top + context.dp(16f), p.height - bottom - context.dp(16f) - h))
+        val side = margin - min(context.dp(if (columns == 3) 26f else 16f), margin - context.dp(8f))
+        val y = max(top + context.dp(16f), (top + p.height - bottom - h) / 2)
         panel.set(side, y, p.width - side, y + h)
         count.text = "%02d".format(Locale.ROOT, apps.size)
         val pad = context.dp(16f)
@@ -214,14 +231,14 @@ class Drawer(c: Context) : FrameLayout(c) {
         now.set(lerp(from.left, panel.left, f), lerp(from.top, panel.top, f), lerp(from.right, panel.right, f), lerp(from.bottom, panel.bottom, f))
         val shift = raise
         now.offset(0f, shift)
-        val words = ((t - 130) / 170).coerceIn(0f, 1f)
+        val words = ((t - 90) / 120).coerceIn(0f, 1f)
         title.translationX = now.left + context.dp(16f); title.translationY = now.top + context.dp(10f) * (1 - words)
         count.translationX = now.right - context.dp(56f); count.translationY = title.translationY
         title.alpha = words; count.alpha = words
         for ((i, a) in apps.withIndex()) {
             val v = tiles[a] ?: continue
             if (v === held && dragging) continue
-            val u = ((t - 26 * min(i, 9)) / FLY).coerceIn(0f, 1f)
+            val u = ((t - 10 * min(i, 9)) / FLY).coerceIn(0f, 1f)
             val k = hop(u)
             // From the small icon it is on the tile; those that do not show there come out of the last one
             val small = TileView.slot(min(i, 3), apps.size, 1f)
@@ -387,8 +404,8 @@ class Drawer(c: Context) : FrameLayout(c) {
     }
 
     private companion object {
-        const val TOTAL = 570f
-        const val GROW = 330f
-        const val FLY = 330f
+        const val TOTAL = 290f
+        const val GROW = 200f
+        const val FLY = 200f
     }
 }

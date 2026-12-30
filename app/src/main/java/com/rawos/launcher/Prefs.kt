@@ -17,6 +17,8 @@ class Prefs(c: Context) {
     var tilt by flag(true)
     /** Access to contacts and the rest has been asked for at least once. */
     var asked by flag(false)
+    /** Leave to send warnings has been asked for. */
+    var warned by flag(false)
 
     /** The secondary colour, one of [Shades]. */
     var accent: Int

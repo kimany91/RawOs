@@ -65,8 +65,9 @@ abstract class OnPhone {
     protected val home get() = root.getChildAt(0) as HomeView
     protected val search get() = root.getChildAt(1) as SearchPanel
     protected val drawer get() = root.getChildAt(2) as Drawer
-    protected val sheet get() = root.getChildAt(3) as Sheet
-    protected val boot get() = root.getChildAt(4) as BootView
+    protected val tasks get() = root.getChildAt(3) as Tasks
+    protected val sheet get() = root.getChildAt(4) as Sheet
+    protected val boot get() = root.getChildAt(5) as BootView
 
     @Before fun setUp() {
         val c = RuntimeEnvironment.getApplication()

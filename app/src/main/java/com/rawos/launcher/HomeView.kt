@@ -35,6 +35,10 @@ class HomeView(c: Context) : ViewGroup(c) {
         fun searchDrag(distance: Float)
         fun searchRelease(distance: Float, velocity: Float)
         fun openSearch()
+        /** The page on the left, pulled in by the finger. */
+        fun taskDrag(distance: Float)
+        fun taskRelease(distance: Float, velocity: Float)
+        fun openTasks()
         /** [app] was dropped on [target], another app or a drawer. */
         fun merged(app: App, target: App, pages: List<List<App>>, dock: List<App>)
     }
@@ -88,7 +92,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     private val dots = Paint()
 
     // Touch
-    private enum class Mode { NONE, PAGE, SEARCH, DRAG, DONE }
+    private enum class Mode { NONE, PAGE, SEARCH, TASK, DRAG, DONE }
     private var mode = Mode.NONE
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
     private var downX = 0f
@@ -128,6 +132,10 @@ class HomeView(c: Context) : ViewGroup(c) {
         measureGrid()
         requestLayout()
     }
+
+    /** A flame has to be fed today. */
+    var calls = false
+        set(v) { field = v; invalidate() }
 
     /** Key of the drawer that is open: its tile has become the panel. */
     var opened: String? = null
@@ -388,6 +396,9 @@ class HomeView(c: Context) : ViewGroup(c) {
         val step = q * 2.2f
         val x = (width - (pages - 1) * step - q) / 2
         val y = dockTop - context.dp(24f)
+        // The way to the torches. It takes the colour of the fire when one of them waits
+        dots.color = if (calls) Skin.accent else Skin.dim
+        Glyph.FLAME.draw(canvas, x - context.dp(12f), y + q / 2 - context.dp(1f), context.dp(9f), dots)
         dots.color = Skin.dim
         for (i in 0 until pages) canvas.drawRect(x + i * step, y, x + i * step + q, y + q, dots)
         // The marker is as long as the first and the last column are apart
@@ -402,6 +413,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     /** Turns one page. Without a page on that side, the tiles bump and come back. */
     fun turn(dir: Int): Boolean {
         val next = page(page, dir)
+        if (next == null && dir < 0) { listener?.openTasks(); return true }
         // The side it turns towards goes first
         anchor = page * columns + if (dir > 0) 0 else columns - 1
         columnsReady()
@@ -474,7 +486,11 @@ class HomeView(c: Context) : ViewGroup(c) {
 
     private fun track(e: MotionEvent) {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { velocity?.recycle(); velocity = VelocityTracker.obtain() }
-        velocity?.addMovement(e)
+        // The home screen itself moves when the torches come in: only the screen is a fixed reference
+        val copy = MotionEvent.obtain(e)
+        copy.setLocation(e.rawX, e.rawY)
+        velocity?.addMovement(copy)
+        copy.recycle()
     }
 
     private fun decide(e: MotionEvent) {
@@ -487,9 +503,9 @@ class HomeView(c: Context) : ViewGroup(c) {
             return
         }
         if (abs(dx) > slop && abs(dx) > abs(dy)) {
-            mode = Mode.PAGE
             downX = e.x
-            grab(e.x)
+            // On the left of the first page burn the torches
+            if (dx > 0 && page == 0 && !ticking) { mode = Mode.TASK; downX = e.rawX } else { mode = Mode.PAGE; grab(e.x) }
         } else if (-dy > slop && -dy > abs(dx)) {
             mode = Mode.SEARCH
             downY = e.y
@@ -509,6 +525,7 @@ class HomeView(c: Context) : ViewGroup(c) {
                 decide(e)
                 when (mode) {
                     Mode.PAGE -> pullTo(downX - e.x)
+                    Mode.TASK -> listener?.taskDrag(max(0f, e.rawX - downX))
                     Mode.SEARCH -> listener?.searchDrag(max(0f, downY - e.y))
                     Mode.DRAG -> dragTo(e.x, e.y)
                     Mode.NONE, Mode.DONE -> {}
@@ -523,6 +540,7 @@ class HomeView(c: Context) : ViewGroup(c) {
                 mode = Mode.NONE
                 when (done) {
                     Mode.PAGE -> if (e.actionMasked == MotionEvent.ACTION_UP) letGo(vx) else release(page)
+                    Mode.TASK -> listener?.taskRelease(max(0f, e.rawX - downX), if (e.actionMasked == MotionEvent.ACTION_UP) vx else 0f)
                     Mode.SEARCH -> listener?.searchRelease(max(0f, downY - e.y), vy)
                     Mode.DRAG -> drop()
                     Mode.NONE, Mode.DONE -> endDrag()

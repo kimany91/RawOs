@@ -46,6 +46,9 @@ class Tasks(c: Context, val torches: Torches) : FrameLayout(c) {
     private var ticking = false
     private var last = 0L
     private var minute = -1L
+    private var owed = 0f
+    /** Pictures of the fire drawn so far. */
+    var burns = 0; private set
     private val tick = Choreographer.FrameCallback { now -> tick(now) }
 
     init {
@@ -53,6 +56,7 @@ class Tasks(c: Context, val torches: Torches) : FrameLayout(c) {
         visibility = INVISIBLE
         addView(head); addView(form, LayoutParams(-1, -1))
         form.onDone = ::saved
+        form.onShut = ::run
         rebuild()
     }
 
@@ -193,11 +197,21 @@ class Tasks(c: Context, val torches: Torches) : FrameLayout(c) {
         if (m != minute) { minute = m; refresh() }
         place()
         if (visibility != VISIBLE) return
-        pages.forEachIndexed { i, p ->
-            if (p.visibility != VISIBLE) return@forEachIndexed
-            if (p is TorchView) { p.wind = (slide.speed * -5f).coerceIn(-9f, 9f); p.frame(dt) } else blank.frame(dt)
+        // Fire on its own is as beautiful at 30 frames a second, and spares the battery
+        val busy = dragging || slide.at != slide.to || at.at != at.to || views.any { it.visibility == VISIBLE && it.celebrating }
+        owed += dt
+        if (busy || owed > 0.03f) {
+            val step = min(owed, 0.05f)
+            owed = 0f
+            burns++
+            for (p in pages) {
+                if (p.visibility != VISIBLE) continue
+                if (p is TorchView) { p.wind = (slide.speed * -5f).coerceIn(-9f, 9f); p.frame(step) } else blank.frame(step)
+            }
+            head.beat(step)
         }
-        head.beat(dt)
+        // Nobody sees it burn behind the form
+        if (form.covers && !busy) return
         ticking = true
         Choreographer.getInstance().postFrameCallback(tick)
     }
@@ -214,7 +228,6 @@ class Tasks(c: Context, val torches: Torches) : FrameLayout(c) {
             v.alpha = 1 - 0.6f * k
             v.scaleX = 1 - 0.08f * k; v.scaleY = v.scaleX
         }
-        head.invalidate()
         if (p == 0f && !isOpen && !dragging && slide.to == 0f) { visibility = INVISIBLE; form.close(false) }
         onProgress(if (visibility == VISIBLE) p else 0f)
     }
@@ -306,6 +319,7 @@ class Tasks(c: Context, val torches: Torches) : FrameLayout(c) {
         val to = (index + by).coerceIn(0, pages.size - 1)
         if (to != index) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         index = to
+        head.invalidate()
         at.to = to.toFloat(); at.speed = speed.coerceIn(-9f, 9f)
         run()
     }

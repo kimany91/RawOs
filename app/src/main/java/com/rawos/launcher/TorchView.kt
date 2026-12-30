@@ -108,6 +108,7 @@ class TorchView(c: Context, val task: Task) : FrameLayout(c) {
     private var landed = true
     private val pop = Spring(16f, 0.4f).apply { at = 1f; to = 1f }
     var month: YearMonth = YearMonth.now(); private set
+    private var present = month
     /** Sideways push on the flame, in cells, while the page moves. */
     var wind = 0f
 
@@ -135,6 +136,8 @@ class TorchView(c: Context, val task: Task) : FrameLayout(c) {
 
     /** The time has passed or the promise has changed. */
     fun refresh() {
+        // A new month begins under our eyes
+        if (YearMonth.now() != present) { present = YearMonth.now(); month = present }
         fire = task.fire(LocalDateTime.now())
         title.text = task.title
         if (!celebrating) { power.to = strength(fire.energy); board.text = fire.streak.toString() }

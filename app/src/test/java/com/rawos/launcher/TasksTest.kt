@@ -110,6 +110,16 @@ class TasksTest : OnPhone() {
         tasks.remove(tasks.torches.all[0]); settle(); assertEquals(2, saved().all.size)
     }
 
+    @Test fun `the fire spares the battery`() {
+        plant("SALLE", kept = listOf(1)); pull()
+        fun drawn(ms: Long) = tasks.burns.let { a -> run(ms); tasks.burns - a }
+        assertEquals("about 30 a second", 30f, drawn(1000).toFloat(), 3f)
+        view().button.performClick(); assertTrue("all of them for the blast", drawn(1000) > 55); run(4000)
+        tasks.edit(null); run(600); assertEquals("none behind the form", 0, drawn(1000))
+        tasks.form.close(); assertTrue("and again", drawn(1000) > 25)
+        @Suppress("DEPRECATION") activity.onBackPressed(); settle(); assertEquals("none once gone", 0, drawn(1000))
+    }
+
     @Test fun `light theme and another colour`() {
         Prefs(activity).run { dark = false; accent = 0xFF2F8FFF.toInt() }; launch()
         plant("SALLE", kept = (0..19).filter { it % 6 != 4 }); pull(); run(1500); shot("tk_blue_light")

@@ -22,7 +22,11 @@ import java.util.Locale
 @SuppressLint("ViewConstructor")
 class TaskForm(c: Context) : FrameLayout(c) {
     var onDone: (Task?, String, String, Cadence) -> Unit = { _, _, _, _ -> }
+    /** Starts to leave: what is behind can be seen again. */
+    var onShut: () -> Unit = {}
     var isOpen = false; private set
+    /** Hides everything behind it. */
+    val covers get() = isOpen && alpha == 1f && translationY == 0f
     private var task: Task? = null
 
     private enum class Pace(val label: Int) { DAILY(R.string.tk_daily), DAYS(R.string.tk_days_of), WEEK(R.string.tk_per_week), MONTH(R.string.tk_per_month) }
@@ -68,6 +72,7 @@ class TaskForm(c: Context) : FrameLayout(c) {
         column.addView(View(c), LinearLayout.LayoutParams(-1, 0, 1f))
         add(done, c.dp(54), 24); add(cancel, c.dp(48), 8)
         addView(scroll, LayoutParams(-1, -1))
+        oath.setOnEditorActionListener { _, _, _ -> typed(); true }
         applySkin()
     }
 
@@ -145,11 +150,17 @@ class TaskForm(c: Context) : FrameLayout(c) {
         onDone(was, name, said.ifEmpty { context.getString(R.string.tk_oath_usual, name.lowercase()) }, cadence)
     }
 
+    /** Puts the keyboard away. */
+    private fun typed() {
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+        requestFocus()
+    }
+
     fun close(animated: Boolean = true) {
         if (!isOpen) return
         isOpen = false
-        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
-        requestFocus()
+        onShut()
+        typed()
         animate().cancel()
         if (!animated) { visibility = GONE; return }
         animate().alpha(0f).translationY(context.dp(40f)).setDuration(160).setInterpolator(Skin.ease).withEndAction { visibility = GONE }

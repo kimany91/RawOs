@@ -70,9 +70,13 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private val flick = FlickDetector()
 
     private val clock = Handler(Looper.getMainLooper())
+    private var minute = 0L
     private val tick = object : Runnable {
         override fun run() {
             if (!search.isOpen) home.widgets.forEach { it.tick() }
+            // Midnight may pass while the screen is on
+            val now = System.currentTimeMillis()
+            if (now / 60000 != minute) { minute = now / 60000; waits() }
             clock.postDelayed(this, 1000 - System.currentTimeMillis() % 1000)
         }
     }
@@ -573,12 +577,17 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     /** Plans the warnings again, and tells the home screen whether a flame waits. */
     private fun flames() {
         TaskAlarm.check(this)
-        val now = LocalDateTime.now()
-        home.calls = tasks.torches.all.any { it.fire(now).canSwear }
+        waits()
         if (Build.VERSION.SDK_INT >= 33 && tasks.torches.all.isNotEmpty() && !prefs.warned && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             prefs.warned = true
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
+            // Not over the first flame catching fire
+            root.postDelayed({ requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3) }, 3600)
         }
+    }
+
+    private fun waits() {
+        val now = LocalDateTime.now()
+        home.calls = tasks.torches.all.any { it.fire(now).canSwear }
     }
 
     private fun menu(task: Task) {

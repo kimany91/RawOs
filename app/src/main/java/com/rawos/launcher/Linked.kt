@@ -267,6 +267,16 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
 
     override fun tap() { val p = Music.controller?.packageName ?: Spotify.PACKAGE; Music.controller?.sessionActivity?.let { a -> runCatching { a.send() }.onSuccess { return } }; context.packageManager.getLaunchIntentForPackage(p)?.let { desk.start(it) } }
 
+    override fun wake() { Music.soon(0) }
+    override fun tick() {
+        super.tick()
+        if (sample || !spotify.hears || !Music.due(context.getSystemService(android.media.AudioManager::class.java).isMusicActive)) return
+        val was = Music.track
+        // The list of what follows only shows on the big ones, and changes with the song
+        val big = spot.h > 2
+        fetch({ runCatching { spotify.now(was) to if (big) spotify.queue() else null }.getOrElse { null to null } }) { (n, q) -> Music.heard(n, q) }
+    }
+
     /** What only Spotify itself knows, once its account is linked. */
     private fun more(t: Music.Track) {
         val id = Regex("spotify:track:([A-Za-z0-9]+)").find(t.id)?.groupValues?.get(1) ?: return
@@ -300,7 +310,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
 
     private fun bar(canvas: Canvas, x: Float, y: Float, w: Float, at: Long, long: Long) {
         cells(canvas, x, y, w, dp(4f), (w / dp(7f)).toInt().coerceAtLeast(10), if (long > 0) (w / dp(7f)).toInt().coerceAtLeast(10) * at.toFloat() / long else 0f)
-        if (!sample && long > 0) zone(x, y - dp(12f), x + w, y + dp(16f)) { Music.seek((long * ((touchDown - x) / w).coerceIn(0f, 1f)).toLong()) }
+        if (!sample && long > 0 && Music.controller != null) zone(x, y - dp(12f), x + w, y + dp(16f)) { Music.seek((long * ((touchDown - x) / w).coerceIn(0f, 1f)).toLong()) }
     }
     private var touchDown = 0f
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -309,7 +319,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
     override fun content(canvas: Canvas, w: Float, h: Float) {
         val t = if (sample) Music.Track("Rue de la pluie", "Les Carrés", "Dot Matrix", 214_000, 3, 11, 2026, "", null, "", "") else Music.track
         if (t == null) {
-            if (!Ears.allowed(context)) invite(canvas, w, h, Glyph.MUSIC, str(R.string.w_music), str(R.string.w_listen)) { desk.listen() }
+            if (!Ears.allowed(context) && !spotify.hears) invite(canvas, w, h, Glyph.MUSIC, str(R.string.w_music), str(if (Ears.here(context)) R.string.w_listen else if (spotify.connected) R.string.mu_again else R.string.mu_link)) { desk.listen() }
             else invite(canvas, w, h, Glyph.MUSIC, str(R.string.mu_none), str(R.string.mu_none_note), ::tap)
             return
         }
@@ -329,8 +339,8 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             say(canvas, t.title, x, h / 2 - dp(6f), sp(12f), room = end - x)
             say(canvas, t.artist, x, h / 2 + dp(8f), sp(9.5f), Skin.dim, room = end - x)
             bar(canvas, x, h - dp(17f), end - x, at, t.length)
-            if (wide) { button(canvas, Glyph.BACK, w - dp(94f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.back() }; button(canvas, Glyph.NEXT, w - dp(24f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.next() } }
-            button(canvas, play, if (wide) w - dp(59f) else w - dp(22f), h / 2, dp(13f), Skin.fg, wide) { Music.toggle() }
+            if (wide) { button(canvas, Glyph.BACK, w - dp(94f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.back(context) }; button(canvas, Glyph.NEXT, w - dp(24f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.next(context) } }
+            button(canvas, play, if (wide) w - dp(59f) else w - dp(22f), h / 2, dp(13f), Skin.fg, wide) { Music.toggle(context) }
         } else if (w < dp(230f)) {
             // The cover fills it, and darkens where there is something to read
             cover(canvas, t.art, 0f, 0f, w, h, 0f)
@@ -341,7 +351,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             say(canvas, t.title, pad, h - dp(62f), sp(12.5f), white, room = w - 2 * pad)
             say(canvas, t.artist, pad, h - dp(48f), sp(9.5f), pale, room = w - 2 * pad)
             bar(canvas, pad, h - dp(40f), w - 2 * pad, at, t.length)
-            button(canvas, Glyph.BACK, w * 0.24f, h - dp(18f), dp(13f), white) { Music.back() }; button(canvas, play, w / 2, h - dp(18f), dp(14f), white) { Music.toggle() }; button(canvas, Glyph.NEXT, w * 0.76f, h - dp(18f), dp(13f), white) { Music.next() }
+            button(canvas, Glyph.BACK, w * 0.24f, h - dp(18f), dp(13f), white) { Music.back(context) }; button(canvas, play, w / 2, h - dp(18f), dp(14f), white) { Music.toggle(context) }; button(canvas, Glyph.NEXT, w * 0.76f, h - dp(18f), dp(13f), white) { Music.next(context) }
         } else {
             val extra = h - dp(172f)
             val side = min(min(h - dp(82f), w * 0.36f), dp(150f)).let { if (extra <= dp(40f)) it else if (Music.queue.isEmpty()) min(h - dp(86f), w * 0.5f) else min(dp(112f), it) }
@@ -363,9 +373,9 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             say(canvas, time(at), dp(12f), by + dp(17f), sp(8.5f), Skin.dim)
             say(canvas, if (t.length > 0) "−" + time(t.length - at) else "", w - dp(12f), by + dp(17f), sp(8.5f), Skin.dim, align = Paint.Align.RIGHT)
             val cy = by + dp(30f)
-            button(canvas, Glyph.BACK, w / 2 - dp(52f), cy, dp(15f), Skin.fg) { Music.back() }
-            button(canvas, play, w / 2, cy, dp(14f), Skin.fg, true) { Music.toggle() }
-            button(canvas, Glyph.NEXT, w / 2 + dp(52f), cy, dp(15f), Skin.fg) { Music.next() }
+            button(canvas, Glyph.BACK, w / 2 - dp(52f), cy, dp(15f), Skin.fg) { Music.back(context) }
+            button(canvas, play, w / 2, cy, dp(14f), Skin.fg, true) { Music.toggle(context) }
+            button(canvas, Glyph.NEXT, w / 2 + dp(52f), cy, dp(15f), Skin.fg) { Music.next(context) }
             if (!sample) Music.extras.forEachIndexed { i, e -> own(canvas, e, if (i == 0) w / 2 - dp(104f) else w / 2 + dp(104f), cy) }
             // What follows, on the biggest ones
             val top = cy + dp(30f)
@@ -376,9 +386,9 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
                 q.take(rows).forEachIndexed { i, s ->
                     val yy = top + dp(18f) + i * dp(30f)
                     ink.shader = null; ink.color = Skin.line; canvas.drawRect(dp(12f), yy, w - dp(12f), yy + dp(1f), ink)
-                    val tw = say(canvas, s.description.title?.toString().orEmpty(), dp(12f), yy + dp(19f), sp(11f), room = w * 0.55f)
-                    say(canvas, s.description.subtitle?.toString().orEmpty(), w - dp(12f), yy + dp(19f), sp(9.5f), Skin.dim, align = Paint.Align.RIGHT, room = w - dp(36f) - tw)
-                    zone(0f, yy, w, yy + dp(30f)) { Music.jump(s) }
+                    val tw = say(canvas, s.title, dp(12f), yy + dp(19f), sp(11f), room = w * 0.55f)
+                    say(canvas, s.by, w - dp(12f), yy + dp(19f), sp(9.5f), Skin.dim, align = Paint.Align.RIGHT, room = w - dp(36f) - tw)
+                    s.item?.let { m -> zone(0f, yy, w, yy + dp(30f)) { Music.jump(m) } }
                 }
             } else if (rows > 0 && a != null && a.artistGenres.isNotEmpty()) say(canvas, a.artistGenres, dp(12f), top + dp(8f), sp(10f), Skin.dim, room = w - dp(24f))
         }
@@ -459,7 +469,7 @@ class Shop(c: Context, private val desk: Desk, private val pick: (Kind) -> Unit)
             for ((i, k) in line.withIndex()) l.addView(cell(k, size, gap, row), android.widget.LinearLayout.LayoutParams(-2, -2).apply { if (i > 0) marginStart = gap })
             column.addView(l); line.clear()
         }
-        for (k in Kind.entries.sortedBy { if (it.w > 2) 1 else 2 }.sortedBy { ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }) {
+        for (k in Kind.entries.filter { it != Kind.MESSAGES || Ears.here(context) }.sortedBy { if (it.w > 2) 1 else 2 }.sortedBy { ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }) {
             if (line.sumOf { it.w } + k.w > 4) flush()
             line += k
         }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.rawos.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.0.1"
+        versionCode = 11
+        versionName = "0.0.2"
     }
 
     // Sideload key, committed on purpose so every build can update the previous one.
@@ -34,7 +34,10 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        // With notification access, for the messages. Only installs from a computer, with adb.
+        create("full") { initWith(getByName("release")) }
     }
+    sourceSets["full"].manifest.srcFile("src/debug/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

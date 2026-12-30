@@ -55,9 +55,6 @@ class Spotify(c: Context) {
     // Kept out of backups, see res/xml
     private val sp = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val file = File(c.noBackupFilesDir, "spotify.json")
-    @Volatile private var token: String? = null
-    @Volatile private var tokenEnds = 0L
-    @Volatile private var pauseUntil = 0L
     private val recent = LruCache<String, List<Item>>(60)
 
     var client: String
@@ -65,8 +62,11 @@ class Spotify(c: Context) {
         set(v) = sp.edit().putString("client", v).apply()
     val connected get() = sp.getString("refresh", null) != null
 
+    /** Those who connected before the music widget did have not let it see what plays. */
+    val hears get() = connected && PLAYING in sp.getString("scope", "").orEmpty()
+
     fun forget() {
-        sp.edit().remove("refresh").remove("read").apply()
+        sp.edit().remove("refresh").remove("scope").remove("read").apply()
         token = null
         recent.evictAll()
         file.delete()
@@ -96,35 +96,39 @@ class Spotify(c: Context) {
         return ask(mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to REDIRECT, "client_id" to client, "code_verifier" to verifier))
     }
 
-    @Synchronized private fun ask(form: Map<String, String>): Boolean {
+    // One at a time for the whole app: Spotify only takes each refresh token once
+    private fun ask(form: Map<String, String>): Boolean = synchronized(lock) {
         val r = web.call(TOKEN, null, form)
         if (r.code != 200) {
             // Signing in lasts six months, or the user took the access back
             if (r.code == 400 && "invalid_grant" in r.text) sp.edit().remove("refresh").apply()
-            return false
+            return@synchronized false
         }
         val j = JSONObject(r.text)
         token = j.getString("access_token")
         tokenEnds = System.currentTimeMillis() + (j.optLong("expires_in", 3600) - 60) * 1000
         j.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { sp.edit().putString("refresh", it).apply() }
-        return connected
+        if (j.has("scope")) sp.edit().putString("scope", j.optString("scope")).apply()
+        connected
     }
 
-    @Synchronized private fun token(): String? {
+    private fun token(): String? = synchronized(lock) {
+        val refresh = sp.getString("refresh", null) ?: return@synchronized null
         if (token == null || System.currentTimeMillis() > tokenEnds) {
             token = null
-            val refresh = sp.getString("refresh", null) ?: return null
             ask(mapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to client))
         }
-        return token
+        token
     }
 
-    private fun get(path: String, again: Boolean = true): JSONObject? {
+    private fun get(path: String): JSONObject? = reply(path)?.takeIf { it.code == 200 }?.let { JSONObject(it.text) }
+
+    private fun reply(path: String, again: Boolean = true): Web.Reply? {
         if (System.currentTimeMillis() < pauseUntil) return null
         val r = web.call(if (path.startsWith("http")) path else API + path, token() ?: return null, null)
-        if (r.code == 401 && again) { token = null; return get(path, false) }
+        if (r.code == 401 && again) { token = null; return reply(path, false) }
         if (r.code == 429) pauseUntil = System.currentTimeMillis() + r.retryAfter.coerceIn(5, 3600) * 1000L
-        return if (r.code == 200) JSONObject(r.text) else null
+        return r
     }
 
     // ---- Music ----------------------------------------------------------------------------
@@ -159,6 +163,35 @@ class Spotify(c: Context) {
         sp.edit().putLong("read", System.currentTimeMillis()).apply()
         return true
     }
+
+    /** What plays, on this phone or elsewhere. No [track] when nothing does. */
+    class Now(val track: Music.Track?, val playing: Boolean = false, val at: Long = 0, val device: String = "")
+
+    /** Null when it could not be read. The cover is taken from [known] when it is still the same song. */
+    fun now(known: Music.Track?): Now? {
+        val r = reply("/me/player?additional_types=track,episode") ?: return null
+        if (r.code == 403 && "scope" in r.text) sp.edit().remove("scope").apply()
+        if (r.code == 204) return Now(null)
+        if (r.code != 200) return null
+        val j = JSONObject(r.text)
+        val t = j.optJSONObject("item") ?: return Now(null)
+        val album = t.optJSONObject("album") ?: t.optJSONObject("show") ?: JSONObject()
+        val uri = t.optString("uri")
+        val pictures = (album.optJSONArray("images") ?: t.optJSONArray("images"))?.all { it }.orEmpty().sortedBy { it.optInt("width") }
+        val picture = (pictures.firstOrNull { it.optInt("width") >= 300 } ?: pictures.lastOrNull())?.optString("url")?.takeIf { it.startsWith("https://") }
+        val art = known?.takeIf { it.id == uri }?.art ?: picture?.let { runCatching { cover(it) }.getOrNull() }
+        return Now(
+            Music.Track(
+                t.optString("name"), by(t).ifEmpty { album.optString("name") }, album.optString("name"), t.optLong("duration_ms"), t.optLong("track_number"), album.optLong("total_tracks"),
+                album.optString("release_date").take(4).toLongOrNull() ?: 0, "", art, uri, PACKAGE,
+            ),
+            j.optBoolean("is_playing"), j.optLong("progress_ms"), j.optJSONObject("device")?.optString("name").orEmpty(),
+        )
+    }
+
+    fun queue(): List<Music.Next> = get("/me/player/queue")?.optJSONArray("queue")?.all { Music.Next(it.optString("name"), by(it)) }.orEmpty().take(12)
+
+    private fun by(j: JSONObject) = j.optJSONArray("artists")?.all { it.optString("name") }.orEmpty().joinToString(", ")
 
     /** What Spotify knows about a song and does not say in the notification. All of it may be missing. */
     class About(val year: String, val number: Int, val count: Int, val genre: String, val artistGenres: String)
@@ -202,6 +235,15 @@ class Spotify(c: Context) {
     companion object {
         /** Replaced in tests. */
         internal var web = Web.real
+        internal var cover: (String) -> android.graphics.Bitmap? = { u ->
+            val c = URL(u).openConnection().apply { connectTimeout = 6000; readTimeout = 8000 }
+            Music.small(c.getInputStream().use { it.readBytes() }, 480)
+        }
+        private val lock = Any()
+        @Volatile private var token: String? = null
+        @Volatile private var tokenEnds = 0L
+        @Volatile private var pauseUntil = 0L
+        private const val PLAYING = "user-read-playback-state"
         /** Told when the account or the library changes, by the page that signs in. */
         @Volatile var onChange = {}
         var owner: Any? = null
@@ -211,7 +253,7 @@ class Spotify(c: Context) {
         const val REDIRECT = "rawos-login://callback"
         private const val API = "https://api.spotify.com/v1"
         private const val TOKEN = "https://accounts.spotify.com/api/token"
-        private const val SCOPES = "playlist-read-private playlist-read-collaborative user-library-read user-follow-read"
+        private const val SCOPES = "playlist-read-private playlist-read-collaborative user-library-read user-follow-read $PLAYING"
 
         fun isClient(s: String) = Regex("[0-9a-fA-F]{32}").matches(s)
         private fun encode(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

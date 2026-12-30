@@ -44,22 +44,22 @@ Une roue carrée de huit cases : haut, bas, gauche, droite et les diagonales. Ga
 
 ## Widgets
 
-Appui long sur un vide > **Widgets**, ou réglages > **Accueil** > **Widgets**. Il y en a seize, tous redimensionnables ; le contenu s'adapte à la place et les apps se rangent autour.
+Appui long sur un vide > **Widgets**, ou réglages > **Accueil** > **Widgets**. Il y en a quinze, tous redimensionnables ; le contenu s'adapte à la place et les apps se rangent autour.
 
 | Widget | Ce qu'il fait |
 | --- | --- |
 | Météo | Ciel animé, température, tenue du moment ; plus grand : les heures, puis les jours. Ouvre l'app Météo |
-| Musique | Ce qui joue (Spotify d'abord) : pochette, titre, artiste, album, année, numéro, sortie audio, avancement déplaçable, boutons, titres à suivre |
+| Musique | Ce qui joue sur Spotify : pochette, titre, artiste, album, année, numéro, appareil, avancement, boutons, titres à suivre |
 | Photos | Une photo, plusieurs, ou un dossier entier, à l'intervalle voulu ; toucher passe à la suivante |
-| Messages | Derniers messages de toutes les apps, avec réponse sans ouvrir l'app |
 | Agenda, Date, Horloge, Batterie, Année en points | Toucher ouvre l'app concernée |
 | Temps d'écran | Total du jour, apps les plus utilisées, heure par heure |
 | Flammes TASK | Celles qui attendent d'être nourries |
 | Note | Texte libre et cases à cocher (`- ` ou `+ ` en début de ligne) |
 | Minuteur, Compte à rebours, Un proche, Commandes | Lancer un minuteur, attendre une date, appeler ou écrire, lampe et réglages rapides |
 
-Musique et messages passent par l'**accès aux notifications** d'Android, seul moyen offert à une app. Rien n'est enregistré ni envoyé.
-Si l'autorisation est grisée (Android 13 et plus, app installée hors du Play Store) : infos de RawOs > ⋮ > **Autoriser les paramètres restreints**.
+Le widget Musique demande à Spotify ce qui joue, avec le même accès que la recherche. Un compte connecté avant la 0.0.2 doit l'être de nouveau : toucher le widget suffit. Il n'interroge Spotify que lorsque l'accueil est visible.
+
+**Pourquoi pas de widget Messages ?** Lire et répondre aux messages exige l'accès aux notifications, et Google Play Protect [bloque toute app installée depuis un fichier](https://developers.google.com/android/play-protect/warning-dev-guidance) qui le déclare. La version `full` le contient (`./gradlew :app:assembleFull`), mais ne s'installe que depuis un ordinateur, avec `adb install -r`.
 
 ## Météo
 
@@ -182,7 +182,7 @@ Utiliser une clé privée avant toute publication sur un store.
 | `HomeView.kt` | Pages et leurs ressorts, dock, glisser-déposer |
 | `Frames.kt` | Cadres des apps et des tiroirs |
 | `Grid.kt`, `WidgetView.kt`, `Widgets.kt`, `Linked.kt` | Widgets : place sur la grille, base commune, chacun d'eux, galerie |
-| `Ears.kt` | Notifications : musique en cours, messages et réponses |
+| `Ears.kt` | Musique en cours ; messages et réponses dans la version `full` |
 | `Ask.kt` | Saisie d'un texte |
 | `SkyActivity.kt`, `Scene.kt`, `Figure.kt` | Météo : page, ciel, personnage habillé |
 | `Weather.kt`, `Sky.kt`, `Rain.kt`, `Stars.kt`, `Dress.kt` | Météo : lecture des sources, mélange des modèles, radar, soleil et lune, tenue |

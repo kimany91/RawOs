@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Also used by the "full" build. Not in the normal one: Play Protect refuses any app installed
+     from a file that declares a notification listener. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only the system can bind it, once the user has let it -->
+        <service
+            android:name=".Ears"
+            android:exported="true"
+            android:label="@string/w_listen_title"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

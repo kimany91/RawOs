@@ -116,7 +116,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         spotify = Spotify(this)
         instagram = Instagram(this)
         Spotify.owner = this
-        Spotify.onChange = { runOnUiThread { finder.musicChanged(); search.sourcesChanged() } }
+        Spotify.onChange = { runOnUiThread { finder.musicChanged(); search.sourcesChanged(); home.widgets.forEach { it.wake(); it.invalidate() } } }
         finder = Finder(this, spotify, instagram, { start(*it.toTypedArray()) }, { settings(null) })
         search.finder = finder
         search.logo = ::logo
@@ -200,7 +200,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             }
         })
 
-        spots = ArrayList(prefs.widgets?.let(Spot::parse) ?: Spot.first)
+        spots = ArrayList((prefs.widgets?.let(Spot::parse) ?: Spot.first).filter { it.kind != Kind.MESSAGES || Ears.here(this) })
         home.setWidgets(spots.map { WidgetView.make(this, it, desk) })
         Ears.onChange = { root.post { home.widgets.forEach { if (it is MessagesWidget) it.invalidate() } } }
         Music.onChange = { root.post { home.widgets.forEach { if (it is MusicWidget) it.invalidate() } } }
@@ -689,7 +689,11 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         override fun allow(vararg permissions: String) = requestPermissions(permissions, 4)
         override fun setup(w: WidgetView) = this@MainActivity.setup(w)
         override fun saved() = this@MainActivity.saved()
-        override fun listen() = hear()
+        override fun listen() {
+            if (Ears.here(this@MainActivity)) hear()
+            else if (spotify.client.isEmpty()) linkSpotify()
+            else visit(Intent(Intent.ACTION_VIEW, spotify.login()))
+        }
         override fun answer(l: Letter) = ask.show(getString(R.string.w_answer, l.who), hint = l.text.take(60)) { s ->
             if (s.isEmpty()) return@show
             val ok = Ears.answer(this@MainActivity, l, s)
@@ -969,7 +973,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
                 }) { console.close(); tasks.open() },
                 toggle(Glyph.BELL, R.string.cs_remind, R.string.cs_remind_note, { prefs.remind && warnings() }, ::remind),
                 Line(this, Glyph.RAIN, getString(R.string.sky), { getString(R.string.cs_sky) }) { sky(it) },
-                Line(this, Glyph.BELL, getString(R.string.w_listen_title), { getString(R.string.cs_listen) }, { Ears.allowed(this) }, tap = { hear() }),
+                *(if (Ears.here(this)) arrayOf(Line(this, Glyph.BELL, getString(R.string.w_listen_title), { getString(R.string.cs_listen) }, { Ears.allowed(this) }, tap = { hear() })) else emptyArray()),
                 Line(this, Glyph.GLASS, getString(R.string.memento), { getString(prefs.birth?.let { R.string.cs_born } ?: R.string.cs_unborn, prefs.birth?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)).orEmpty()) }) { memento(it) },
                 Line(this, Glyph.GEAR, getString(R.string.cs_system), { getString(R.string.cs_system_note) }) { start(Intent(Settings.ACTION_SETTINGS)) },
             ),

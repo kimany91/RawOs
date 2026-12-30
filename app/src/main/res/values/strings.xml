@@ -66,7 +66,7 @@
     <string name="ig_count">%1$d ACCOUNTS</string>
     <string name="ig_done">%1$d accounts added</string>
     <string name="ig_failed">No list of accounts in this file</string>
-    <string name="sp_note">Spotify asks each person to create their own access, and needs Premium. On its page: Create app, any name, paste the return address in Redirect URI, tick Web API, then copy the Client ID. Once connected, what you type in search is sent to Spotify.</string>
+    <string name="sp_note">Spotify asks each person to create their own access, and needs Premium. On its page: Create app, any name, paste the return address in Redirect URI, tick Web API, then copy the Client ID. Once connected, what you type in search is sent to Spotify, and the music widget asks it what plays.</string>
     <string name="sp_copy">1. Copy the return address</string>
     <string name="sp_create">2. Create my access</string>
     <string name="sp_paste">3. Paste the Client ID</string>
@@ -171,7 +171,7 @@
     <string name="cs_tilt">With a flick of the wrist</string>
     <string name="cs_searched">In search</string>
     <string name="cs_ignored">Not in search</string>
-    <string name="cs_spotify">Songs, artists and playlists</string>
+    <string name="cs_spotify">Search, and what plays</string>
     <string name="cs_instagram">Find the people you follow</string>
     <string name="cs_linked">Connected</string>
     <string name="cs_followed">Accounts followed: %1$d</string>
@@ -424,4 +424,6 @@
     <string name="cs_wheel">Hold an empty spot, pull, let go</string>
     <string name="cs_slots">%d of 8 filled</string>
     <string name="cs_guess">The three at the bottom follow your habits</string>
+    <string name="mu_link">Tap to connect Spotify</string>
+    <string name="mu_again">Connect Spotify again to see what plays</string>
 </resources>

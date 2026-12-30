@@ -28,7 +28,7 @@ import java.io.File
 class WidgetTest : OnPhone() {
     private val dp get() = activity.resources.displayMetrics.density
 
-    @After fun after() { Weather.source = Source.real; Weather.clock = System::currentTimeMillis; Weather.reset(); Music.pretend(null, null); Ears.clear() }
+    @After fun after() { Weather.source = Source.real; Weather.clock = System::currentTimeMillis; Weather.reset(); Music.pretend(null, null); Ears.clear(); Ears.pretend(null) }
 
     private fun weather() {
         Weather.reset(); Weather.source = Paris.source; Weather.clock = { Paris.NOW }
@@ -74,6 +74,54 @@ class WidgetTest : OnPhone() {
     }
 
     private fun at(v: View): FloatArray { val p = IntArray(2); v.getLocationInWindow(p); return floatArrayOf((p[0] + v.width / 2) / dp, (p[1] + v.height / 2) / dp) }
+
+    @Test fun `without notification access the music comes from Spotify`() {
+        Ears.pretend(false)
+        var asked = ArrayList<String>(); var song = "Un"; var playing = true; var reply = 200
+        val art = cover(); val loads = ArrayList<String>()
+        val real = Spotify.cover; Spotify.cover = { loads += it; art }
+        Spotify.web = Web { url, token, form ->
+            asked += url.substringAfter("/v1")
+            fun t(n: String) = """{"name":"$n","uri":"spotify:track:$n","duration_ms":200000,"track_number":3,"artists":[{"name":"Les Carrés"},{"name":"Lina"}],"album":{"name":"Dot Matrix","release_date":"2026-02-01","total_tracks":11,"images":[{"url":"https://i.scdn.co/640","width":640},{"url":"https://i.scdn.co/300","width":300},{"url":"https://i.scdn.co/64","width":64}]}}"""
+            when {
+                form != null -> Web.Reply(200, """{"access_token":"t","expires_in":3600,"scope":"user-library-read user-read-playback-state"}""")
+                token == null -> Web.Reply(401, "")
+                "/queue" in url -> Web.Reply(200, """{"queue":[${t("Deux")},${t("Trois")},${t("Quatre")}]}""")
+                "/me/player" in url -> if (reply == 200) Web.Reply(200, """{"is_playing":$playing,"progress_ms":84000,"device":{"name":"Enceinte du salon"},"item":${t(song)}}""") else Web.Reply(reply, """{"error":{"message":"Insufficient client scope"}}""")
+                else -> Web.Reply(404, "")
+            }
+        }
+        val sp = activity.getSharedPreferences(Spotify.FILE, 0); val id = "0123456789abcdef0123456789abcdef"
+        fun until(what: String, ok: () -> Boolean) { val end = System.nanoTime() + 20_000_000_000L; while (!ok() && System.nanoTime() < end) { Thread.sleep(5); run(100) }; assertTrue(what, ok()) }
+        // Connected before this version: Spotify has to be asked again
+        sp.edit().putString("client", id).putString("refresh", "r").commit()
+        with(Spot(1, Kind.MUSIC, 0, 0, 0, 4, 3)); run(1100)
+        assertTrue(asked.toString(), asked.isEmpty()); shot("music_again")
+        started.clear(); home.widgets.single().performClick(); run(300)
+        assertTrue(shadowOf(activity).nextStartedActivity.data!!.getQueryParameter("scope")!!.contains("user-read-playback-state"))
+        // Connected
+        sp.edit().putString("scope", "user-read-playback-state").commit(); launch()
+        until("heard") { Music.track?.title == "Un" && Music.queue.size == 3 }
+        val t = Music.track!!
+        assertEquals("Les Carrés, Lina", t.artist); assertEquals(2026L, t.year); assertEquals(listOf("https://i.scdn.co/300"), loads); assertTrue(Music.playing)
+        assertEquals("Enceinte du salon", Music.output(activity).second); shot("music_spotify")
+        // Left alone for a while, then asked again, without loading the cover once more
+        fun calls() = asked.count { it.startsWith("/me/player?") }
+        val n = calls(); run(9000); assertEquals(n, calls()); until("again") { calls() > n }; run(200); assertEquals(1, loads.size)
+        assertTrue(Music.position() in 84_000..86_000)
+        // The buttons answer at once, and what they did is checked
+        Music.toggle(activity); assertFalse(Music.playing)
+        song = "Deux"; playing = false; Music.next(activity); until("next") { Music.track?.title == "Deux" }; assertFalse(Music.playing)
+        // Offline: what was known stays. Access taken back: asks to connect
+        Spotify.web.let { w -> Spotify.web = Web { _, _, _ -> throw java.io.IOException("offline") }; Music.soon(0); run(3000); assertEquals("Deux", Music.track?.title); Spotify.web = w }
+        reply = 403; Music.soon(0); until("scope gone") { !Spotify(activity).hears }
+        Spotify.cover = real; Spotify(activity).forget()
+        // Nothing left that would need the notifications
+        shop.open(home.size, home.gap, home.margin, home.rowStep); settle()
+        fun all(v: View): List<WidgetView> = if (v is WidgetView) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+        assertFalse(all(shop).any { it.spot.kind == Kind.MESSAGES }); assertEquals(Kind.entries.size - 1, all(shop).size)
+        with(Spot(1, Kind.MESSAGES, 0, 0, 0), Spot(2, Kind.DATE, 0, 0, 3)); assertEquals(listOf(Kind.DATE), home.widgets.map { it.spot.kind })
+    }
 
     @Test fun `a widget comes from the shop, grows, moves and goes`() {
         val y = home.height / dp - 5; var down = SystemClock.uptimeMillis()

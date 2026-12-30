@@ -57,7 +57,13 @@ class Ears : NotificationListenerService() {
         var onChange: () -> Unit = {}
         private fun changed() { onChange() }
 
-        fun allowed(c: Context) = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners").orEmpty().split(':').any { ComponentName.unflattenFromString(it)?.packageName == c.packageName }
+        private var here: Boolean? = null
+        /** Not every build has it, see the manifest in src/debug. */
+        fun here(c: Context) = here ?: runCatching { c.packageManager.getServiceInfo(ComponentName(c, Ears::class.java), 0) }.isSuccess.also { here = it }
+        /** For tests. */
+        internal fun pretend(it: Boolean?) { here = it }
+
+        fun allowed(c: Context) = here(c) && Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners").orEmpty().split(':').any { ComponentName.unflattenFromString(it)?.packageName == c.packageName }
 
         /** Null when it is not someone writing. */
         fun read(c: Context, s: StatusBarNotification): Letter? {
@@ -89,7 +95,7 @@ class Ears : NotificationListenerService() {
     }
 }
 
-/** What plays now, whichever app it comes from: the one that plays wins, then Spotify. */
+/** What plays now: from any app with [Ears], the one that plays wins; else what Spotify itself says. */
 object Music {
     class Track(
         val title: String, val artist: String, val album: String, val length: Long, val number: Long, val count: Long, val year: Long, val genre: String,
@@ -99,7 +105,10 @@ object Music {
     var controller: MediaController? = null; private set
     var track: Track? = null; private set
     var state: PlaybackState? = null; private set
-    var queue: List<MediaSession.QueueItem> = emptyList(); private set
+    class Next(val title: String, val by: String, val item: MediaSession.QueueItem? = null)
+    var queue: List<Next> = emptyList(); private set
+    /** Where Spotify says it plays. */
+    private var device = ""
     var onChange: () -> Unit = {}
 
     private var all = emptyList<MediaController>()
@@ -123,8 +132,51 @@ object Music {
         state = c?.playbackState
         val t = c?.metadata?.let { read(it, c.packageName) }
         if (t == null || !t.same(track)) track = t
-        queue = c?.queue.orEmpty().let { q -> val at = q.indexOfFirst { it.queueId == state?.activeQueueItemId }; if (at >= 0) q.drop(at + 1) else q.dropWhile { it.description.title?.toString() == t?.title } }.take(12)
+        queue = c?.queue.orEmpty().let { q -> val at = q.indexOfFirst { it.queueId == state?.activeQueueItemId }; if (at >= 0) q.drop(at + 1) else q.dropWhile { it.description.title?.toString() == t?.title } }.take(12).map { Next(it.description.title?.toString().orEmpty(), it.description.subtitle?.toString().orEmpty(), it) }
         onChange()
+    }
+
+    // ---- Without the notifications --------------------------------------------------------
+
+    private var last = 0L
+    private var failed = false
+    private var sounds = false
+    private var busy = false
+    private val soon = ArrayList<Long>()
+
+    /** Something is about to change, or may have. */
+    fun soon(vararg ms: Long) { val now = SystemClock.elapsedRealtime(); ms.forEach { soon += now + it } }
+
+    /** Whether to ask Spotify again: rarely, unless there is a reason to. [sound] when the phone plays something. */
+    fun due(sound: Boolean): Boolean {
+        if (busy || controller != null) return false
+        val now = SystemClock.elapsedRealtime()
+        val since = if (last == 0L) Long.MAX_VALUE else now - last
+        val wanted = soon.removeAll { it <= now }
+        val turned = sound != sounds
+        sounds = sound
+        val over = playing && (track?.length ?: 0) > 0 && position() >= track!!.length && since > 3000
+        if (!(wanted || turned || over || since > if (failed) 30_000 else if (playing || sound) 15_000 else 60_000)) return false
+        busy = true; last = now
+        return true
+    }
+
+    /** The answer. Null when there was none: what was known stays. */
+    fun heard(n: Spotify.Now?, next: List<Next>?) {
+        busy = false; failed = n == null
+        if (n == null || controller != null) return
+        track = n.track
+        state = if (n.track == null) null else PlaybackState.Builder().setState(if (n.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, n.at, 1f, SystemClock.elapsedRealtime()).build()
+        device = n.device
+        if (next != null) queue = next else if (n.track == null) queue = emptyList()
+        onChange()
+    }
+
+    /** As the buttons of a headset would. */
+    private fun key(c: Context, code: Int) {
+        val a = c.getSystemService(android.media.AudioManager::class.java)
+        for (e in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) a.dispatchMediaKeyEvent(android.view.KeyEvent(e, code))
+        soon(900, 3000)
     }
 
     private fun read(m: MediaMetadata, pkg: String): Track {
@@ -143,9 +195,14 @@ object Music {
         val p = if (s.state == PlaybackState.STATE_PLAYING) s.position + ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong() else s.position
         return p.coerceIn(0, track?.length?.takeIf { it > 0 } ?: Long.MAX_VALUE)
     }
-    fun toggle() { controller?.transportControls?.run { if (playing) pause() else play() } }
-    fun next() { controller?.transportControls?.skipToNext() }
-    fun back() { controller?.transportControls?.skipToPrevious() }
+    fun toggle(c: Context) {
+        controller?.transportControls?.run { if (playing) pause() else play(); return }
+        key(c, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        // Shown at once, checked right after
+        if (state != null) state = PlaybackState.Builder().setState(if (playing) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, position(), 1f, SystemClock.elapsedRealtime()).build()
+    }
+    fun next(c: Context) { controller?.transportControls?.run { skipToNext(); return }; key(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT) }
+    fun back(c: Context) { controller?.transportControls?.run { skipToPrevious(); return }; key(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
     fun seek(ms: Long) { controller?.transportControls?.seekTo(ms) }
     fun jump(q: MediaSession.QueueItem) { controller?.transportControls?.skipToQueueItem(q.queueId) }
 
@@ -155,6 +212,7 @@ object Music {
 
     /** Where the sound comes out. */
     fun output(c: Context): Pair<Int, String> {
+        if (controller == null && device.isNotEmpty()) return 0 to device
         val all = c.getSystemService(android.media.AudioManager::class.java).getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
         val d = all.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == 26 || it.type == 27 }
             ?: all.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET }
@@ -162,7 +220,7 @@ object Music {
     }
 
     /** For tests and for the shop. */
-    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); onChange() }
+    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); device = ""; last = 0; soon.clear(); busy = false; failed = false; sounds = false; onChange() }
 
     fun small(b: ByteArray, side: Int): Bitmap? = BitmapFactory.Options().run {
         inJustDecodeBounds = true; BitmapFactory.decodeByteArray(b, 0, b.size, this)

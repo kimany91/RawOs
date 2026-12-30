@@ -69,7 +69,17 @@ abstract class OnPhone {
     protected val console get() = root.getChildAt(4) as Console
     protected val bubble get() = root.getChildAt(5) as Bubble
     protected val sheet get() = root.getChildAt(6) as Sheet
-    protected val boot get() = root.getChildAt(7) as BootView
+    protected val boot get() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<BootView>().single()
+    protected val shop get() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<Shop>().single()
+    protected val wheel get() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<RawWheel>().single()
+    protected val ask get() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<Ask>().single()
+
+    /** Types [s] where the app asks for a text, then confirms. */
+    protected fun say(s: String) {
+        fun find(v: View): android.widget.EditText? = v as? android.widget.EditText ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        find(ask)!!.run { setText(s); onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE) }
+        settle()
+    }
 
     @Before fun setUp() {
         val c = RuntimeEnvironment.getApplication()
@@ -88,6 +98,7 @@ abstract class OnPhone {
         shadowOf(c.getSystemService(SensorManager::class.java)).addSensor(gyro)
         // Tests never go online
         Spotify.web = Web { url, _, _ -> throw java.io.IOException("offline: $url") }
+        Weather.reset(); Weather.source = Source { null }
         launch()
     }
 

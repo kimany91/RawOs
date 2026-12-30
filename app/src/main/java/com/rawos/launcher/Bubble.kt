@@ -44,9 +44,12 @@ class Bubble(c: Context) : FrameLayout(c) {
     fun setInsets(t: Int, b: Int) { top = t; bottom = b; if (isOpen) requestLayout() }
 
     private val frame = RectF()
+    /** What is behind stays in reach: touching it closes the menu and counts. */
+    private var light = false
 
     /** [at] is the frame of the icon and [under] the height of its name. */
-    fun show(at: RectF, under: Float, title: String, links: List<Item>, actions: List<Item>, info: (() -> Unit)? = null) {
+    fun show(at: RectF, under: Float, title: String, links: List<Item>, actions: List<Item>, light: Boolean = false, info: (() -> Unit)? = null) {
+        this.light = light
         frame.set(at.left, at.top, at.right, at.bottom + under)
         panel.fill(title, links, actions, info)
         isOpen = true
@@ -95,11 +98,11 @@ class Bubble(c: Context) : FrameLayout(c) {
         panel.pivotY = (frame.centerY() - y).coerceIn(0f, h)
     }
 
-    override fun onDraw(canvas: Canvas) = canvas.drawColor((veil * 0x52).toInt() shl 24)
+    override fun onDraw(canvas: Canvas) = canvas.drawColor((veil * if (light) 0 else 0x52).toInt() shl 24)
 
     @Suppress("ClickableViewAccessibility") // Going back does the same
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) close()
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { val through = light; close(); if (through) return false }
         return true
     }
 

@@ -212,6 +212,10 @@ class LinkedTest : OnPhone() {
         intent().let { assertEquals("https://www.instagram.com/aymeric.o_/", it.dataString); assertEquals(Instagram.PACKAGE, it.`package`) }
         assertTrue(views().none { it.contentDescription == "Appeler" })
         views().first { it.contentDescription == "Message" }.performClick()
+        settle(); assertTrue(ask.isOpen); real("insta_write")
+        say("Tu viens ce soir ?")
+        // The words are ready to paste in the right conversation
+        assertEquals("Tu viens ce soir ?", activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
         assertEquals("https://ig.me/m/aymeric.o_", intent().dataString)
 
         // Not in the list: opened by exact name

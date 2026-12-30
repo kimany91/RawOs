@@ -129,12 +129,12 @@ object Search {
 object Layout {
     private const val BREAK = "|"
 
-    /** Splits the saved home screen into pages, keeping only apps that are installed and not docked. */
-    fun pages(saved: List<String>, installed: Set<String>, dock: List<String>): List<List<String>> {
+    /** Splits the saved home screen into pages, keeping only apps that are installed and not docked. [widgets] is the last page that has some. */
+    fun pages(saved: List<String>, installed: Set<String>, dock: List<String>, widgets: Int = 0): List<List<String>> {
         val seen = dock.toMutableSet()
         val out = arrayListOf(ArrayList<String>())
         for (k in saved) if (k == BREAK) out += ArrayList<String>() else if (k in installed && seen.add(k)) out.last() += k
-        return out.filterIndexed { i, p -> i == 0 || p.isNotEmpty() }
+        return out.filterIndexed { i, p -> i <= widgets || p.isNotEmpty() }
     }
 
     /** Opposite of [pages]. [missing] apps are kept at the end: they may only be unavailable for now. */

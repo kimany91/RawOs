@@ -26,7 +26,17 @@ class Instagram(c: Context) {
 
     private fun load() = if (!file.exists()) emptyList() else file.readLines().filter { it.length > 1 }.map { Person(it.drop(1), it[0] == '+') }
 
-    fun forget() { file.delete(); people = emptyList() }
+    // Accounts opened from here, latest first: no need to type them again
+    private val met = File(c.noBackupFilesDir, "instagram-met.txt")
+    @Volatile var recent = if (met.exists()) met.readLines().filter { it.isNotEmpty() } else emptyList(); private set
+
+    fun meet(name: String) {
+        val n = name.removePrefix("@").lowercase()
+        recent = (listOf(n) + (recent - n)).take(60)
+        met.writeText(recent.joinToString("\n"))
+    }
+
+    fun forget() { file.delete(); met.delete(); people = emptyList(); recent = emptyList() }
 
     /** True when the list was in there. The previous one is replaced. */
     fun import(from: InputStream): Boolean {
@@ -53,7 +63,8 @@ class Instagram(c: Context) {
     fun find(q: String): List<Pair<Person, Int>> {
         val bare = plain(q)
         if (bare.isEmpty()) return emptyList()
-        return people.mapNotNull { p ->
+        val known = people.mapTo(HashSet()) { it.name.lowercase() }
+        return (people + recent.filter { it !in known }.map { Person(it, true) }).mapNotNull { p ->
             val r = listOf(Search.rank(p.search, q.removePrefix("@")), Search.rank(p.plain, bare)).filter { it >= 0 }.minOrNull() ?: return@mapNotNull null
             p to r
         }.sortedBy { it.second * 2 + if (it.first.followed) 0 else 1 }

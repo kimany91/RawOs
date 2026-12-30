@@ -503,15 +503,18 @@ class Finder(
         prefs.export = at
     }
 
+    /** Asks what to say to that account. The launcher sets it. */
+    var write: (String) -> Unit = { start(Instagram.message(it)) }
+
     private fun account(name: String, sub: Int, rank: Int) = Hit(
         name, c.getString(sub), rank, Face.Letter(name.trimStart('_', '.', '@')),
-        listOf(Tool(Glyph.MESSAGE, R.string.write) { start(Instagram.message(name)) }),
-    ) { start(Instagram.profile(name)) }
+        listOf(Tool(Glyph.MESSAGE, R.string.write) { instagram.meet(name); write(name) }),
+    ) { instagram.meet(name); start(Instagram.profile(name)) }
 
     private fun insta(q: String): Section? {
         if (Instagram.PACKAGE !in installed) return null
         val typed = q.removePrefix("@")
-        val hits = instagram.find(q).map { (p, r) -> account(p.name, if (p.followed) R.string.ig_followed else R.string.ig_follower, r) }.toMutableList()
+        val hits = instagram.find(q).map { (p, r) -> account(p.name, if (p.name.lowercase() in instagram.recent) R.string.ig_met else if (p.followed) R.string.ig_followed else R.string.ig_follower, r) }.toMutableList()
         // Any account can be opened by its exact name, even when it is not in the list
         if (hits.none { it.title.equals(typed, true) } && Instagram.isName(q) && (q.startsWith("@") || hits.isEmpty() && typed.length >= 4))
             hits += account(typed, R.string.ig_exact, if (q.startsWith("@")) 1 else GUESS.toInt() + 2)

@@ -1,0 +1,176 @@
+package com.rawos.launcher
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.media.session.PlaybackState
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+
+/** Widgets: adding, moving, resizing, removing, and what each one shows at every size. */
+class WidgetTest : OnPhone() {
+    private val dp get() = activity.resources.displayMetrics.density
+
+    @After fun after() { Weather.source = Source.real; Weather.clock = System::currentTimeMillis; Weather.reset(); Music.pretend(null, null); Ears.clear() }
+
+    private fun weather() {
+        Weather.reset(); Weather.source = Paris.source; Weather.clock = { Paris.NOW }
+        activity.getSharedPreferences("weather", 0).edit().putString("chosen", Place("Paris", 48.85, 2.35).json().toString()).commit()
+        val w = Weather.of(activity); w.refresh(true)
+        val end = System.currentTimeMillis() + 20_000
+        while ((w.report == null || w.busy) && System.currentTimeMillis() < end) { Thread.sleep(10); run(1) }
+        assertNotNull(w.report)
+    }
+
+    private fun with(vararg s: Spot) { Prefs(activity).widgets = Spot.save(s.toList()); launch() }
+    private fun cover() = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).run { drawColor(0xFF20407A.toInt()); drawCircle(300f, 260f, 170f, android.graphics.Paint().apply { color = 0xFFE8A33D.toInt() }) } }
+    private fun song() = Music.pretend(Music.Track("Rue de la pluie", "Les Carrés", "Dot Matrix (édition longue)", 214_000, 3, 11, 2026, "Électro", cover(), "", "com.spotify.music"), PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 84_000, 1f, 0).build())
+
+    /** Each widget at every size it can take, on one sheet. */
+    @Test fun `every widget at every size`() {
+        weather(); song()
+        val me = PendingIntent.getActivity(activity, 0, Intent("x"), PendingIntent.FLAG_IMMUTABLE)
+        for ((i, p) in listOf("Alex" to "On se voit ce soir ?", "Week-end" to "Sam : je ramène à boire, quelqu’un prend le reste ?", "Lina" to "👍").withIndex()) Ears.put(Letter("$i", "x", listOf("Instagram", "WhatsApp", "Messages")[i], p.first, p.second, System.currentTimeMillis() - i * 700_000L, me, if (i < 2) Notification.Action.Builder(null as android.graphics.drawable.Icon?, "r", me).build() else null, null))
+        for (dark in listOf(true, false)) {
+            Skin.dark = dark
+            fun sheet(name: String, all: List<Triple<Kind, Int, Int>>, data: Map<Kind, JSONObject> = emptyMap(), sample: Boolean = false) {
+                val out = Bitmap.createBitmap(2160, 2000, Bitmap.Config.ARGB_8888); val c = Canvas(out); c.drawColor(if (dark) Color.BLACK else 0xFFE4E4E0.toInt())
+                val u = home.size.toFloat(); val g = 30f; var x = g; var y = g; var tall = 0f
+                for ((k, w, h) in all) {
+                    val ww = u * w + (w - 1) * home.gap; val hh = home.rowStep * (h - 1) + u
+                    if (x + ww > 2160 - g) { x = g; y += tall + g; tall = 0f }
+                    val v = WidgetView.make(activity, Spot(90, k, 0, 0, 0, w, h, data[k] ?: JSONObject()), (home.widgets.first().desk)).apply { this.sample = sample; shape(ww, hh) }
+                    val f = android.widget.FrameLayout(activity); f.addView(v); v.measure(View.MeasureSpec.makeMeasureSpec(ww.toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh.toInt(), View.MeasureSpec.EXACTLY)); v.layout(0, 0, ww.toInt(), hh.toInt())
+                    v.tick()
+                    c.save(); c.translate(x, y); v.draw(c); c.restore()
+                    x += ww + g; tall = maxOf(tall, hh)
+                }
+                File("build/shots").mkdirs(); File("build/shots/w_${name}_${if (dark) "dark" else "light"}.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            fun k(k: Kind, vararg s: Pair<Int, Int>) = s.map { Triple(k, it.first, it.second) }
+            sheet("weather", k(Kind.WEATHER, 1 to 1, 2 to 1, 4 to 1, 2 to 2, 4 to 2, 3 to 2, 4 to 3, 4 to 5))
+            sheet("music", k(Kind.MUSIC, 2 to 1, 4 to 1, 2 to 2, 4 to 2, 4 to 3) + k(Kind.MESSAGES, 4 to 1, 2 to 2, 4 to 2, 4 to 3))
+            if (dark) sheet("sample", Kind.entries.map { Triple(it, it.w, it.h) }, sample = true)
+            sheet("small", k(Kind.CLOCK, 2 to 1, 2 to 2, 4 to 2) + k(Kind.DATE, 1 to 1, 2 to 1, 2 to 2) + k(Kind.BATTERY, 1 to 1, 2 to 1, 2 to 2, 4 to 1) + k(Kind.YEAR, 2 to 2, 4 to 2) + k(Kind.NOTE, 2 to 2, 4 to 1) + k(Kind.COUNT, 2 to 1, 2 to 2, 4 to 1) + k(Kind.TIMER, 2 to 1, 2 to 2, 4 to 2) + k(Kind.PERSON, 1 to 1, 2 to 1) + k(Kind.SWITCHES, 4 to 1, 2 to 2, 4 to 2),
+                mapOf(Kind.NOTE to JSONObject().put("text", "+ Pain\n- Piles\n- Rappeler Alex\nCode du portail : 4 chiffres"), Kind.COUNT to JSONObject().put("title", "Vacances").put("day", java.time.LocalDate.now().plusDays(23).toString()).put("from", java.time.LocalDate.now().minusDays(10).toString()), Kind.PERSON to JSONObject().put("name", "Alex Martin").put("number", "0600000000")))
+        }
+    }
+
+    private fun at(v: View): FloatArray { val p = IntArray(2); v.getLocationInWindow(p); return floatArrayOf((p[0] + v.width / 2) / dp, (p[1] + v.height / 2) / dp) }
+
+    @Test fun `a widget comes from the shop, grows, moves and goes`() {
+        val y = home.height / dp - 5; var down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, 3f, y, down); run(700); touch(MotionEvent.ACTION_UP, 3f, y, down); settle()
+        named(bubble, "Widgets").performClick(); settle(); shot("shop_1")
+        assertTrue(shop.isOpen)
+        val scroll = shop.getChildAt(0) as android.widget.ScrollView
+        scroll.scrollBy(0, 1500); run(100); shot("shop_2")
+        fun all(v: View): List<WidgetView> = if (v is WidgetView) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+        assertEquals(Kind.entries.size, all(shop).size)
+        val before = home.widgets.size
+        all(shop).first { it.spot.kind == Kind.SCREEN }.performClick(); settle()
+        assertFalse(shop.isOpen); assertEquals(before + 1, home.widgets.size)
+        val w = home.widgets.last()
+        assertEquals(w, home.editing); assertEquals(View.VISIBLE, w.visibility); shot("widget_added")
+        // The handle under it, one row down
+        val p = IntArray(2); w.getLocationInWindow(p)
+        val mx = (p[0] + w.width / 2) / dp; val by = (p[1] + w.height) / dp
+        val was = w.spot.copy()
+        swipe(mx, by, mx, by + home.rowStep / dp, ms = 500) { shot("widget_sizing") }
+        settle(); shot("widget_sized")
+        assertEquals("${w.spot.row} ${w.spot.w}x${w.spot.h}", if (was.row + was.h < home.rows) was.h + 1 else was.h, w.spot.h)
+        // Kept, and nothing lies under it
+        assertEquals(w.spot.h, Spot.parse(Prefs(activity).widgets!!).last().h)
+        val f = android.graphics.RectF(w.translationX, w.translationY, w.translationX + w.width, w.translationY + w.height)
+        for (t in tiles().filter { it.visibility == View.VISIBLE && !it.docked }) assertFalse(t.app!!.label, f.contains(t.translationX + t.width / 2, t.translationY + t.width / 2))
+        assertTrue(activity.run { @Suppress("DEPRECATION") onBackPressed(); true }); settle(); assertNull(home.editing)
+        // Held: a menu, then it follows the finger
+        val c = at(w); val row = w.spot.row
+        down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, c[0], c[1], down); run(700); assertTrue(bubble.isOpen); shot("widget_menu"); touch(MotionEvent.ACTION_UP, c[0], c[1], down); settle()
+        named(bubble, "Retirer de l’accueil").performClick(); settle()
+        assertEquals(before, home.widgets.size); assertFalse(Spot.parse(Prefs(activity).widgets!!).any { it.kind == Kind.SCREEN }); assertTrue(row >= 0)
+    }
+
+    @Test fun `held and pulled a widget moves and apps make room`() {
+        with(Spot(1, Kind.NOTE, 0, 0, 0), Spot(2, Kind.CLOCK, 0, 2, 0))
+        val w = home.widgets.first { it is NoteWidget }; val c = at(w)
+        val names = visible().size
+        swipe(c[0], c[1], c[0], c[1] + home.rowStep / dp * 2, hold = true, ms = 600) { shot("widget_moving") }
+        settle(); shot("widget_moved")
+        assertEquals(2, w.spot.row); assertEquals(0, w.spot.col); assertFalse(bubble.isOpen)
+        assertEquals(names, visible().size)
+        assertEquals(2, Spot.parse(Prefs(activity).widgets!!).first { it.kind == Kind.NOTE }.row)
+    }
+
+    @Test fun `the home screen with widgets`() {
+        weather(); song()
+        with(Spot(1, Kind.WEATHER, 0, 0, 0), Spot(2, Kind.MUSIC, 0, 0, 2), Spot(3, Kind.CLOCK, 0, 0, 4), Spot(4, Kind.DATE, 0, 2, 4), Spot(5, Kind.BATTERY, 0, 3, 4))
+        weather(); song(); settle(); shot("home_widgets")
+        home.widgets.first { it is WeatherWidget }.performClick()
+        assertEquals(SkyActivity::class.java.name, shadowOf(activity).nextStartedActivity.component!!.className)
+    }
+
+    @Test fun `a note is written and its boxes are ticked`() {
+        with(Spot(1, Kind.NOTE, 0, 0, 0))
+        val w = home.widgets.single() as NoteWidget
+        w.performClick(); settle(); assertTrue(ask.isOpen); shot("note_ask")
+        say("- Pain\n- Lait"); assertFalse(ask.isOpen)
+        assertEquals("- Pain\n- Lait", Spot.parse(Prefs(activity).widgets!!).single().data.getString("text"))
+    }
+
+    @Test fun `a message is read and answered`() {
+        val c = RuntimeEnvironment.getApplication()
+        val intent = PendingIntent.getBroadcast(c, 0, Intent("answered").setPackage(c.packageName), PendingIntent.FLAG_MUTABLE)
+        val input = RemoteInput.Builder("words").build()
+        fun note(b: Notification.Builder.() -> Unit) = Notification.Builder(c, "x").setSmallIcon(1).apply(b).build()
+        fun sbn(n: Notification) = android.service.notification.StatusBarNotification("com.instagram.android", "com.instagram.android", 1, null, 0, 0, 0, n, android.os.Process.myUserHandle(), 5L)
+        val who = android.app.Person.Builder().setName("Alex").build()
+        val n = note { setStyle(Notification.MessagingStyle(android.app.Person.Builder().setName("Moi").build()).addMessage("Salut", 1, who).addMessage("Tu viens ?", 2, who)); setContentTitle("Alex"); addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Répondre", intent).addRemoteInput(input).build()) }
+        val l = Ears.read(c, sbn(n))!!
+        assertEquals("Tu viens ?", l.text); assertEquals("Alex", l.who); assertNotNull(l.reply)
+        // Neither adverts nor the summary of a group
+        assertNull(Ears.read(c, sbn(note { setContentTitle("Promo"); setContentText("-50 %") })))
+        assertNull(Ears.read(c, sbn(note { setCategory(Notification.CATEGORY_MESSAGE); setContentTitle("x"); setContentText("y"); setGroup("g"); setGroupSummary(true) })))
+        assertTrue(Ears.answer(c, l, "J’arrive")); run(16)
+        val sent = shadowOf(c).broadcastIntents.last { it.action == "answered" }
+        assertEquals("J’arrive", RemoteInput.getResultsFromIntent(sent).getCharSequence("words").toString())
+        intent.cancel(); assertFalse(Ears.answer(c, l, "trop tard"))
+    }
+
+    @Test fun `accounts opened once are remembered`() {
+        val i = Instagram(activity); i.meet("@Some.One"); i.meet("other"); i.meet("some.one")
+        assertEquals(listOf("some.one", "other"), Instagram(activity).recent)
+        i.forget(); assertTrue(Instagram(activity).recent.isEmpty())
+    }
+
+    @Test fun `photos turn and fill their frame`() {
+        val f = File(activity.filesDir, "a.png").apply { outputStream().use { cover().compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val g = File(activity.filesDir, "b.png").apply { outputStream().use { Bitmap.createBitmap(900, 300, Bitmap.Config.ARGB_8888).also { b -> b.eraseColor(0xFF3A7A4A.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        with(Spot(1, Kind.PHOTO, 0, 0, 0, 4, 3, JSONObject().put("photos", org.json.JSONArray(listOf("file://$f", "file://$g", "file:///gone.png")))))
+        val w = home.widgets.single() as PhotoWidget
+        fun middle(): Int { val b = Bitmap.createBitmap(w.width, w.height, Bitmap.Config.ARGB_8888); w.draw(Canvas(b)); return b.getPixel((w.width / 2).toInt(), (w.height / 2).toInt()) }
+        fun until(c: Int) { val end = System.currentTimeMillis() + 10_000; while (middle() != c && System.currentTimeMillis() < end) { Thread.sleep(5); run(32) }; assertEquals(Integer.toHexString(c), Integer.toHexString(middle())) }
+        until(0xFFE8A33D.toInt()); shot("photo")
+        w.performClick(); run(300); until(0xFF3A7A4A.toInt())
+        // The one that is gone is skipped
+        w.performClick(); run(300); until(0xFFE8A33D.toInt())
+    }
+}

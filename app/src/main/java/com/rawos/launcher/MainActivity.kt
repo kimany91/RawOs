@@ -61,6 +61,11 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var tasks: Tasks
     private lateinit var console: Console
     private lateinit var bubble: Bubble
+    private lateinit var shop: Shop
+    private lateinit var ask: Ask
+    private lateinit var wheel: RawWheel
+    private lateinit var opened: Habits
+    private var spots = ArrayList<Spot>()
     private lateinit var boot: BootView
     private lateinit var apps: Apps
     private lateinit var finder: Finder
@@ -80,7 +85,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private var minute = 0L
     private val tick = object : Runnable {
         override fun run() {
-            if (!search.isOpen) home.widgets.forEach { it.tick() }
+            WidgetView.awake = !search.isOpen && !console.isOpen && !shop.isOpen && !behind
+            if (WidgetView.awake) home.widgets.forEach { it.tick() }
             if (console.isOpen) { console.refresh(); console.preview?.invalidate() }
             // Midnight may pass while the screen is on
             val now = System.currentTimeMillis()
@@ -111,7 +117,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         instagram = Instagram(this)
         Spotify.owner = this
         Spotify.onChange = { runOnUiThread { finder.musicChanged(); search.sourcesChanged() } }
-        finder = Finder(this, spotify, instagram, { start(*it.toTypedArray()) }, ::settings)
+        finder = Finder(this, spotify, instagram, { start(*it.toTypedArray()) }, { settings(null) })
         search.finder = finder
         search.logo = ::logo
         search.results.onHome = { start(*it.home.toTypedArray()) }
@@ -151,8 +157,20 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         bubble = Bubble(this)
         sheet = Sheet(this)
         boot = BootView(this)
+        shop = Shop(this, desk) { kind -> add(kind) }
+        ask = Ask(this)
+        opened = Habits(prefs.opened)
+        wheel = RawWheel(this).apply {
+            onProgress = ::soften
+            onOpen = { a -> if (a.component.packageName == packageName) { open(a, this); hide() } else { launch(a, this) { hide() }; used(a) } }
+            onChoose = ::slot
+            onClear = { n -> prefs.slots = keys().toMutableList().also { it[n] = "" }; slots = slots() }
+            onIdle = ::desk
+        }
+        home.quick = prefs.wheel
+        finder.write = ::writeTo
         root = FrameLayout(this)
-        for (v in listOf(home, search, drawer, tasks, console, bubble, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(home, search, drawer, tasks, console, bubble, sheet, boot, shop, ask, wheel)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         applySkin()
 
@@ -164,6 +182,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             drawer.setInsets(i.stableInsetTop, i.stableInsetBottom)
             bubble.setInsets(i.stableInsetTop, max(i.systemWindowInsetBottom, i.stableInsetBottom))
             console.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            shop.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            ask.setInsets(max(i.systemWindowInsetBottom, i.stableInsetBottom))
             tasks.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             search.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             i
@@ -180,10 +200,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             }
         })
 
-        home.widgets[0].setOnClickListener { memento(it) }
-        home.widgets.forEach { w -> w.setOnLongClickListener { settings(); true } }
-        home.widgets[1].setOnClickListener { start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)) }
-        home.widgets[2].setOnClickListener { start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
+        spots = ArrayList(prefs.widgets?.let(Spot::parse) ?: Spot.first)
+        home.setWidgets(spots.map { WidgetView.make(this, it, desk) })
+        Ears.onChange = { root.post { home.widgets.forEach { if (it is MessagesWidget) it.invalidate() } } }
+        Music.onChange = { root.post { home.widgets.forEach { if (it is MusicWidget) it.invalidate() } } }
 
         apps = Apps(this, ::appsLoaded) { home.iconReady(it); search.iconReady(it); drawer.iconReady(it) }
         apps.first = { prefs.dock.orEmpty() + prefs.placed.orEmpty() + boxes().flatMap { it.keys } }
@@ -199,6 +219,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun onDestroy() {
         if (Spotify.owner === this) { Spotify.onChange = {}; Spotify.owner = null }
+        Ears.onChange = {}; Music.onChange = {}
         apps.stop()
         finder.stop()
         search.results.stop()
@@ -210,6 +231,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         super.onResume()
         if (allowing) { allowing = false; search.sourcesChanged() }
         boot.hide()
+        home.widgets.forEach { it.wake(); it.invalidate() }
         clock.post(tick)
         listen()
         flames()
@@ -225,6 +247,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onStop() {
         super.onStop()
         boot.hide()
+        wheel.hide()
         bubble.close(animated = false)
         if (!allowing) { search.close(animated = false); drawer.close(animated = false) }
     }
@@ -237,6 +260,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         boot.hide()
         sheet.close()
         bubble.close()
+        ask.close()
+        wheel.close()
+        if (shop.isOpen) { shop.close(); return }
+        if (home.editing != null) { home.edit(null); return }
         if (console.isOpen) console.close() else if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
     }
 
@@ -244,8 +271,12 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onBackPressed() {
         when {
             boot.isRunning -> boot.hide()
+            wheel.isOpen -> wheel.close()
+            ask.isOpen -> ask.close()
             sheet.isOpen -> sheet.close()
-            bubble.isOpen -> bubble.close()
+            bubble.isOpen -> { bubble.close(); home.edit(null) }
+            shop.isOpen -> shop.close()
+            home.editing != null -> home.edit(null)
             console.isOpen -> console.close()
             search.isOpen -> search.close()
             tasks.form.isOpen -> tasks.form.close()
@@ -346,7 +377,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         }
         val items = byKey + drawers.associateBy { it.key }
         val dock = prefs.dock.orEmpty().filter { it in items }
-        val pages = Layout.pages(prefs.placed.orEmpty(), items.keys, dock)
+        val pages = Layout.pages(prefs.placed.orEmpty(), items.keys, dock, spots.maxOfOrNull { it.page } ?: 0)
         home.setContent(pages.map { p -> p.mapNotNull(items::get) }, dock.mapNotNull(items::get))
         drawer.refresh(items[drawer.folder?.key])
         search.setApps(all)
@@ -441,9 +472,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun open(app: App, tile: View) {
         if (boot.isRunning) return
+        if (app.folder == null) used(app)
         if (app.folder != null) { drawer.open(app, tile as TileView, home.columns, home.gap, home.margin); return }
         if (app.component.packageName == packageName) {
-            if (app.component.className == MementoActivity::class.java.name) memento(tile) else settings(tile)
+            when (app.component.className) { MementoActivity::class.java.name -> memento(tile); SkyActivity::class.java.name -> sky(tile); else -> settings(tile) }
             return
         }
         if (search.isOpen) { search.keyboard(false); finder.used(app.key) }
@@ -451,7 +483,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         boot.play(app, onLand = { if (prefs.sound && audible()) chime.play() }) { launch(app, tile) }
     }
 
-    private fun launch(app: App, from: View) {
+    private fun launch(app: App, from: View, failed: () -> Unit = {}) {
         val o = ActivityOptions.makeCustomAnimation(this, R.anim.boot_in, R.anim.boot_hold)
         // Our boot screen already showed the icon
         if (Build.VERSION.SDK_INT >= 33 && prefs.boot) o.setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
@@ -460,7 +492,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             // Safety net in case the app never covers us
             from.postDelayed({ if (!boot.isRunning) boot.hide() }, 2500)
         } catch (e: RuntimeException) {
-            boot.hide()
+            boot.hide(); failed()
             Toast.makeText(this, R.string.cant_open, Toast.LENGTH_SHORT).show()
         }
     }
@@ -470,8 +502,12 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         startActivity(Intent(this, MementoActivity::class.java).apply { sourceBounds = frame(from) }, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
     }
 
+    private fun sky(from: View) =
+        startActivity(Intent(this, SkyActivity::class.java).apply { sourceBounds = frame(from) }, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+
     /** Where the frame of [v] is on the screen, without its name. */
     private fun frame(v: View): Rect {
+        if (v is RawWheel) return v.place()
         val at = IntArray(2).also(v::getLocationInWindow)
         val side = if (v is TileView) v.size else 0
         val inset = if (side > 0) (v.width - side) / 2 else 0
@@ -547,6 +583,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     @Deprecated("Still the only callback available without a library")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code in 10..13) { if (result == RESULT_OK && data != null) picked(code, data); return }
         val file = data?.data
         if (code != 3 || result != RESULT_OK || file == null) return
         Thread {
@@ -570,6 +607,12 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        if (code == 4) {
+            // Refused for good: only Android's own page can change that
+            if (names.isNotEmpty() && checkSelfPermission(names[0]) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(names[0])) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            home.widgets.forEach { it.wake(); it.tick() }
+            return
+        }
         if (code != 2) return
         search.sourcesChanged()
         val refused = names.filterIndexed { i, _ -> results.getOrNull(i) != PackageManager.PERMISSION_GRANTED }
@@ -634,6 +677,187 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun menuAway() = bubble.close()
 
+    // ---- Widgets --------------------------------------------------------------------------
+
+    private val desk = object : Desk {
+        override val prefs get() = this@MainActivity.prefs
+        override val torches get() = tasks.torches
+        override val weather get() = Weather.of(this@MainActivity)
+        override fun start(vararg intents: Intent) = this@MainActivity.start(*intents)
+        override fun memento(from: View) = this@MainActivity.memento(from)
+        override fun openTasks() = tasks.open()
+        override fun allow(vararg permissions: String) = requestPermissions(permissions, 4)
+        override fun setup(w: WidgetView) = this@MainActivity.setup(w)
+        override fun saved() = this@MainActivity.saved()
+        override fun listen() = hear()
+        override fun answer(l: Letter) = ask.show(getString(R.string.w_answer, l.who), hint = l.text.take(60)) { s ->
+            if (s.isEmpty()) return@show
+            val ok = Ears.answer(this@MainActivity, l, s)
+            if (ok) Ears.away(l)
+            Toast.makeText(this@MainActivity, if (ok) R.string.w_sent else R.string.w_not_sent, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saved() { prefs.widgets = Spot.save(spots) }
+
+    override fun widgets(all: List<Spot>) = saved()
+
+    private fun add(kind: Kind) {
+        val s = home.room(Spot((spots.maxOfOrNull { it.id } ?: 0) + 1, kind, 0, 0, 0))
+        spots += s
+        saved()
+        home.setWidgets(home.widgets + WidgetView.make(this, s, desk))
+        show()
+        home.show(s.page)
+        home.widgets.last().let { w -> w.tick(); w.scaleX = 0.8f; w.scaleY = 0.8f; root.postDelayed({ if (kind in SET) setup(w) else { home.edit(w) } }, 420) }
+    }
+
+    private fun drop(w: WidgetView) {
+        home.edit(null)
+        spots.remove(w.spot)
+        if (w.spot.kind == Kind.PERSON) PersonWidget.file(this, w.spot.id).delete()
+        saved()
+        animate(1f, 0f, 160, { w.scaleX = it; w.scaleY = it; w.alpha = it }) { home.setWidgets(home.widgets - w); show() }
+    }
+
+    override fun menu(widget: WidgetView) {
+        val actions = mutableListOf<Bubble.Item>()
+        if (widget.spot.kind in SET || widget.spot.kind == Kind.WEATHER) actions += Bubble.Item(getString(R.string.w_setup), glyph = Glyph.GEAR) { home.edit(null); setup(widget) }
+        actions += Bubble.Item(getString(R.string.menu_remove), glyph = Glyph.TRASH) { drop(widget) }
+        bubble.show(RectF(frame(widget)), dp(8f), getString(widget.spot.kind.label), emptyList(), actions, light = true)
+    }
+
+    override fun desk(x: Float, y: Float) = bubble.show(
+        RectF(x, y, x, y), 0f, getString(R.string.app_name), emptyList(),
+        listOf(Bubble.Item(getString(R.string.widgets), glyph = Glyph.PLUS) { browse() }, Bubble.Item(getString(R.string.wheel), glyph = Glyph.WHEEL) { tune() }, Bubble.Item(getString(R.string.settings), glyph = Glyph.GEAR) { settings() }),
+    )
+
+    // ---- The wheel ------------------------------------------------------------------------
+
+    private fun used(app: App) { opened.used(app.key, LocalDate.now().toEpochDay()); prefs.opened = opened.save() }
+
+    /** What was chosen, or to begin with the first apps of the home screen. */
+    private fun keys(): List<String> = prefs.slots ?: run {
+        val apps = all.map { it.key }.toSet()
+        val mine = (prefs.dock.orEmpty() + prefs.placed.orEmpty()).filter { it in apps }.distinct().iterator()
+        // Without the three at the bottom, that may choose for themselves
+        val out = MutableList(8) { "" }
+        for (i in listOf(0, 2, 6, 1, 7, 4, 3, 5)) if (mine.hasNext()) out[i] = mine.next()
+        out
+    }
+
+    private fun slots(): List<RawWheel.Slot> {
+        val by = all.associateBy { it.key }
+        val mine = keys().map(by::get)
+        if (!prefs.guess) return mine.map { RawWheel.Slot(it) }
+        val kept = mine.filterIndexed { i, _ -> i !in LOW }.mapNotNull { it?.key }
+        val day = LocalDate.now().toEpochDay()
+        val more = (prefs.dock.orEmpty() + prefs.placed.orEmpty() + by.keys).filter { it !in kept }
+        val best = (opened.best(day, 12, kept) + more).filter { it in by }.distinct()
+        return mine.mapIndexed { i, a -> LOW.indexOf(i).let { n -> if (n < 0) RawWheel.Slot(a) else RawWheel.Slot(best.getOrNull(n)?.let(by::get), true) } }
+    }
+
+    override fun wheel(x: Float, y: Float): Boolean {
+        if (!prefs.wheel || home.editing != null || bubble.isOpen) return false
+        wheel.slots = slots()
+        wheel.open(x, y)
+        return true
+    }
+    override fun steer(x: Float, y: Float) = wheel.steer(x, y)
+    override fun drop(up: Boolean) = wheel.drop(up)
+
+    private fun slot(n: Int) {
+        wheel.close()
+        search.choose(R.string.wheel_pick) { a -> prefs.slots = keys().toMutableList().also { it[n] = a.key }; tune() }
+    }
+
+    /** The wheel stays open, to change what is in it. */
+    private fun tune() { wheel.slots = slots(); wheel.edit() }
+
+    /** Lighter than [blur]: there is no time for the wallpaper to follow. */
+    private fun soften(p: Float) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val r = dp(14f) * p
+        home.setRenderEffect(if (r < 1f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+    }
+
+    private fun browse() { home.edit(null); shop.open(home.size, home.gap, home.margin, home.rowStep) }
+
+    /** Notifications hold both the messages and the music. Apps from outside the store must be let first. */
+    private fun hear() {
+        val rows = mutableListOf(Sheet.Row(getString(R.string.w_listen_go)) {
+            val me = ComponentName(this, Ears::class.java)
+            start(*listOfNotNull(if (Build.VERSION.SDK_INT >= 30) Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, me.flattenToString()) else null, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).toTypedArray())
+        })
+        if (Build.VERSION.SDK_INT >= 33) rows += Sheet.Row(getString(R.string.w_listen_blocked)) { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        sheet.show(getString(R.string.w_listen_title), rows, getString(if (Build.VERSION.SDK_INT >= 33) R.string.w_listen_note13 else R.string.w_listen_note))
+    }
+
+    private var setting = 0
+
+    @Suppress("DEPRECATION") // The library that replaces it is not worth its weight
+    private fun choose(w: WidgetView, code: Int, i: Intent) { setting = w.spot.id; try { startActivityForResult(i, code) } catch (e: android.content.ActivityNotFoundException) { Toast.makeText(this, R.string.cant_open, Toast.LENGTH_SHORT).show() } }
+
+    private fun setup(w: WidgetView) {
+        when (w) {
+            is WeatherWidget -> start(Intent(this, SkyActivity::class.java).apply { sourceBounds = frame(w) })
+            is NoteWidget -> ask.show(getString(R.string.w_note), w.text, getString(R.string.w_note_hint), 8) { w.text = it }
+            is CountWidget -> ask.show(getString(R.string.w_count_name), w.spot.data.optString("title"), getString(R.string.w_count_name_hint)) { s ->
+                w.spot.data.put("title", s)
+                val d = w.spot.data.optString("day").let { runCatching { LocalDate.parse(it) }.getOrDefault(LocalDate.now()) }
+                android.app.DatePickerDialog(this, if (Skin.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert, { _, y, m, day -> w.spot.data.put("day", LocalDate.of(y, m + 1, day).toString()).put("from", LocalDate.now().toString()); saved(); w.invalidate() }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                saved(); w.invalidate()
+            }
+            is PersonWidget -> choose(w, 12, Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+            is PhotoWidget -> {
+                val rows = mutableListOf(
+                    Sheet.Row(getString(R.string.w_photos)) { choose(w, 10, Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)) },
+                    Sheet.Row(getString(R.string.w_folder)) { choose(w, 11, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) },
+                )
+                val times = listOf(1, 10, 30, 60, 240, 1440, 0)
+                rows += Sheet.Row(getString(R.string.w_every), { val e = w.every; if (e == 0) getString(R.string.w_never) else if (e < 60) "$e MIN" else if (e < 1440) "${e / 60} H" else getString(R.string.w_day) }) { w.spot.data.put("every", times[(times.indexOf(w.every) + 1) % times.size]); saved() }
+                sheet.show(getString(R.string.w_photo), rows, getString(R.string.w_photo_note))
+            }
+            else -> {}
+        }
+    }
+
+    private fun picked(code: Int, data: Intent) {
+        val w = home.widgets.firstOrNull { it.spot.id == setting } ?: return
+        fun keep(u: Uri) = runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (w is PhotoWidget && code == 10) {
+            val all = data.clipData?.let { c -> (0 until c.itemCount).map { c.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+            if (all.isEmpty()) return
+            all.forEach(::keep)
+            w.spot.data.put("photos", org.json.JSONArray(all.map { it.toString() })).put("index", 0).remove("folder")
+            saved(); w.again()
+        } else if (w is PhotoWidget && code == 11) {
+            val u = data.data ?: return
+            keep(u)
+            w.spot.data.put("folder", u.toString()).put("index", 0).remove("photos")
+            saved(); w.again()
+        } else if (w is PersonWidget && code == 12) {
+            contentResolver.query(data.data ?: return, arrayOf("display_name", "data1", "photo_uri"), null, null, null)?.use {
+                if (!it.moveToFirst()) return
+                w.spot.data.put("name", it.getString(0)).put("number", it.getString(1))
+                val f = PersonWidget.file(this, w.spot.id)
+                f.delete()
+                // Kept, for this leave to read ends with this page
+                it.getString(2)?.let { u -> runCatching { contentResolver.openInputStream(Uri.parse(u))?.use { s -> f.outputStream().use(s::copyTo) } } }
+            }
+            saved(); w.again()
+        }
+    }
+
+    /** Instagram gives no way to send for its user: the words are copied and the right conversation opens. */
+    private fun writeTo(name: String) = ask.show(getString(R.string.ig_write_to, name), hint = getString(R.string.ig_write_hint)) { s ->
+        if (s.isNotEmpty()) {
+            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("RawOs", s))
+            Toast.makeText(this, R.string.ig_paste, Toast.LENGTH_LONG).show()
+        }
+        start(*Instagram.message(name).toTypedArray())
+    }
+
     override fun menu(app: App, tile: TileView) {
         val at = RectF(frame(tile))
         val name = if (tile.docked) 0f else TileView.labelHeight(this)
@@ -677,7 +901,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         show()
     }
 
-    override fun settings() = settings(null)
+    fun settings() = settings(null)
 
     /** Opens the settings out of the frame of [from]. */
     private fun settings(from: View?) {
@@ -723,6 +947,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
                 R.string.cs_home, Glyph.HOME,
                 Line(this, Glyph.HOME, getString(R.string.set_default), { getString(if (isDefault()) R.string.cs_is_default else R.string.cs_not_default) }, word = { if (isDefault()) null else getString(R.string.choose) }) { askDefault() },
                 Line(this, Glyph.GRID, getString(R.string.set_apps), { getString(R.string.cs_apps, (prefs.placed.orEmpty() + prefs.dock.orEmpty()).count { it != "|" }) }) { console.close(); search.pick(::isPlaced) },
+                Line(this, Glyph.PLUS, getString(R.string.widgets), { getString(R.string.cs_widgets, spots.size) }) { console.close(); browse() },
+                toggle(Glyph.WHEEL, R.string.wheel, R.string.cs_wheel, { prefs.wheel }) { prefs.wheel = it; home.quick = it },
+                Line(this, Glyph.GEAR, getString(R.string.wheel_slots), { getString(R.string.cs_slots, slots().count { it.app != null }) }) { console.close(); tune() },
+                toggle(Glyph.STAR, R.string.wheel_guess, R.string.cs_guess, { prefs.guess }) { prefs.guess = it },
                 toggle(Glyph.BOLT, R.string.set_boot, R.string.cs_boot, { prefs.boot }) { prefs.boot = it },
                 toggle(Glyph.SOUND, R.string.set_sound, R.string.cs_sound, { prefs.sound }) { prefs.sound = it; if (it) chime.play() },
                 if (gyro == null) null else toggle(Glyph.TILT, R.string.set_tilt, R.string.cs_tilt, { prefs.tilt }) { prefs.tilt = it; listen() },
@@ -740,6 +968,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
                     tasks.torches.all.let { all -> if (all.isEmpty()) getString(R.string.cs_no_torch) else getString(R.string.cs_torches, all.count { it.fire(now).alive }, all.size) }
                 }) { console.close(); tasks.open() },
                 toggle(Glyph.BELL, R.string.cs_remind, R.string.cs_remind_note, { prefs.remind && warnings() }, ::remind),
+                Line(this, Glyph.RAIN, getString(R.string.sky), { getString(R.string.cs_sky) }) { sky(it) },
+                Line(this, Glyph.BELL, getString(R.string.w_listen_title), { getString(R.string.cs_listen) }, { Ears.allowed(this) }, tap = { hear() }),
                 Line(this, Glyph.GLASS, getString(R.string.memento), { getString(prefs.birth?.let { R.string.cs_born } ?: R.string.cs_unborn, prefs.birth?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)).orEmpty()) }) { memento(it) },
                 Line(this, Glyph.GEAR, getString(R.string.cs_system), { getString(R.string.cs_system_note) }) { start(Intent(Settings.ACTION_SETTINGS)) },
             ),
@@ -796,4 +1026,11 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     }
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+
+    private companion object {
+        /** Widgets that need to be told something. */
+        /** Slots of the wheel that may choose for themselves, the easiest to reach first. */
+        val LOW = listOf(4, 5, 3)
+        val SET = setOf(Kind.PHOTO, Kind.NOTE, Kind.COUNT, Kind.PERSON)
+    }
 }

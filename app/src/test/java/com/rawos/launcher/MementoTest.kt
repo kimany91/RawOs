@@ -23,11 +23,11 @@ class MementoTest : OnPhone() {
 
     /** From the clock of the home screen, as a finger does. */
     private fun open(): Memento {
-        home.widgets[0].performClick()
+        home.widgets.first { it is ClockWidget }.performClick()
         val i = shadowOf(activity).nextStartedActivity
         assertEquals(MementoActivity::class.java.name, i.component!!.className)
         val b = i.sourceBounds!!
-        assertEquals(home.widgets[0].width, b.width()); assertEquals(home.widgets[0].translationY.toInt(), b.top)
+        assertEquals(home.widgets.first { it is ClockWidget }.width, b.width()); assertEquals(home.widgets.first { it is ClockWidget }.translationY.toInt(), b.top)
         opened = Robolectric.buildActivity(MementoActivity::class.java, i).setup()
         opened!!.get().onWindowFocusChanged(true)
         memento = (opened!!.get().findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0) as Memento

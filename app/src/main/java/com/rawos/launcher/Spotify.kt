@@ -160,6 +160,17 @@ class Spotify(c: Context) {
         return true
     }
 
+    /** What Spotify knows about a song and does not say in the notification. All of it may be missing. */
+    class About(val year: String, val number: Int, val count: Int, val genre: String, val artistGenres: String)
+
+    fun about(id: String): About? {
+        val j = get("/tracks/" + Uri.encode(id)) ?: return null
+        val album = j.optJSONObject("album")
+        val artist = j.optJSONArray("artists")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotEmpty() }
+        val genres = artist?.let { get("/artists/" + Uri.encode(it)) }?.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) } }.orEmpty()
+        return About(album?.optString("release_date").orEmpty().take(4), j.optInt("track_number"), album?.optInt("total_tracks") ?: 0, genres.firstOrNull().orEmpty(), genres.take(3).joinToString(" · "))
+    }
+
     /** Everything on Spotify, best first. */
     fun search(text: String): List<Item> {
         val q = text.trim().lowercase()

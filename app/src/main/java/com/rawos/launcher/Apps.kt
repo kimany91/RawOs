@@ -129,7 +129,7 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
             for ((app, info) in apps.sortedBy { rank[it.first.key] ?: Int.MAX_VALUE }) {
                 if (gen != generation) return@execute
                 val icon = runCatching {
-                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(if (app.component.className == MementoActivity::class.java.name) R.drawable.ic_memento_mono else R.drawable.ic_mono)!!, Color.WHITE, size, false)
+                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(when (app.component.className) { MementoActivity::class.java.name -> R.drawable.ic_memento_mono; SkyActivity::class.java.name -> R.drawable.ic_sky_mono; else -> R.drawable.ic_mono })!!, Color.WHITE, size, false)
                     else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color, dark) }
                         ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color, dark)
                             .let { if (app.component.packageName == c.packageName) own(app, it) else it }

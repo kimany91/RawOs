@@ -221,6 +221,8 @@ class LauncherTest : OnPhone() {
         val y = (home.height / activity.resources.displayMetrics.density) - 5
         val down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, 3f, y, down); run(700); touch(MotionEvent.ACTION_UP, 3f, y, down)
+        settle(); shot("desk")
+        assertTrue(bubble.isOpen); named(bubble, "Réglages").performClick()
         settle(); shot("settings")
         assertTrue(console.isOpen)
         // Icons are made on another thread: new tiles only come once it has begun

@@ -65,6 +65,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
 
     /** While choosing what goes on the home screen: tells whether an app is there. */
     private var picked: ((App) -> Boolean)? = null
+    private var taken: ((App) -> Unit)? = null
     var onPick: (App) -> Unit = {}
 
     private val title = TextView(c)
@@ -312,8 +313,15 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     }
 
     /** Opens the full list to tick the apps of the home screen. */
-    fun pick(isPlaced: (App) -> Boolean) {
-        picked = isPlaced
+    fun pick(isPlaced: (App) -> Boolean) = sort(R.string.cd_home) { picked = isPlaced }
+
+    /** Opens the full list to take a single app from it. */
+    fun choose(what: Int, done: (App) -> Unit) = sort(what) { picked = { true }; taken = done }
+
+    private fun sort(what: Int, with: () -> Unit) {
+        taken = null
+        with()
+        title.text = context.getString(what).uppercase()
         head.visibility = VISIBLE
         makeRoom()
         refresh()
@@ -340,7 +348,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
             move(0f)
             visibility = GONE
             settle()
-            if (picked != null) { picked = null; head.visibility = GONE; makeRoom(); refresh() }
+            if (picked != null) { picked = null; taken = null; head.visibility = GONE; makeRoom(); refresh() }
         }
         if (animated) motion = animate(progress, 0f, 120 + (160 * progress).toLong(), ::move, ::done) else done()
     }
@@ -639,11 +647,12 @@ class SearchPanel(c: Context) : FrameLayout(c) {
             if (v.app !== a) v.app = a
             val chosen = picked
             if (progress == 1f) v.translationY = 0f
-            v.marked = chosen?.invoke(a) == true
-            v.alpha = if (chosen == null || v.marked) 1f else 0.45f
+            v.marked = taken == null && chosen?.invoke(a) == true
+            v.alpha = if (chosen == null || taken != null || v.marked) 1f else 0.45f
             v.layoutParams = AbsListView.LayoutParams(-1, tile + TileView.labelHeight(context).toInt())
             v.setOnClickListener {
-                if (picked == null) onOpen(a, v) else {
+                val one = taken
+                if (one != null) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); close(); one(a) } else if (picked == null) onOpen(a, v) else {
                     onPick(a)
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     this@SearchPanel.count.text = "%03d".format(all.count(picked!!))

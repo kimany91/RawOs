@@ -97,6 +97,6 @@ class AccentTest : OnPhone() {
         Prefs(activity).accent = 0xFF9CAF88.toInt()
         activity.sendStickyBroadcast(android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED).putExtra(android.os.BatteryManager.EXTRA_LEVEL, 12).putExtra(android.os.BatteryManager.EXTRA_SCALE, 100))
         launch()
-        assertTrue(reddish(home.widgets[2]) > 20)
+        assertTrue(reddish(home.widgets.first { it is BatteryWidget }) > 20)
     }
 }

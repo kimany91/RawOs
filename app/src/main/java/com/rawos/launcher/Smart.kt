@@ -111,5 +111,9 @@ class Habits(saved: String) {
         return (0.7f * kotlin.math.log2(1 + now(m, day))).coerceAtMost(1.6f)
     }
 
+    /** The [n] to offer: what is used much, and what was used last. [skip] is within reach already. */
+    fun best(day: Long, n: Int, skip: Collection<String>): List<String> = marks.keys.reversed().mapIndexed { i, k -> k to now(marks[k]!!, day) + 4 * 0.6f.pow(i) }
+        .filter { it.first !in skip }.sortedByDescending { it.second }.take(n).map { it.first }
+
     fun save() = marks.entries.joinToString("\n") { "${it.key}\t${it.value.score}\t${it.value.day}" }
 }

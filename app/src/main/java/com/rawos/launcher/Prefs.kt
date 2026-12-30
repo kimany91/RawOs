@@ -48,6 +48,21 @@ class Prefs(c: Context) {
     /** Null until the first layout has been saved. */
     var placed by keys()
     var dock by keys()
+    var wheel by flag(true)
+    /** The three at the bottom of the wheel follow what is used. */
+    var guess by flag(true)
+    /** Eight keys, clockwise from the top, empty ones included. Null until one was chosen. */
+    var slots: List<String>?
+        get() = sp.getString("slots", null)?.split('\n')?.takeIf { it.size == 8 }
+        set(v) = sp.edit().putString("slots", v?.joinToString("\n")).apply()
+    /** Every app opened from RawOs, see [Habits]. */
+    var opened: String
+        get() = sp.getString("opened", "").orEmpty()
+        set(v) = sp.edit().putString("opened", v).apply()
+    /** See [Spot]. Null until one was moved, added or changed. */
+    var widgets: String?
+        get() = sp.getString("widgets", null)
+        set(v) = sp.edit().putString("widgets", v).apply()
     /** One [Box] per line. */
     var boxes by keys()
 

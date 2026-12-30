@@ -41,7 +41,7 @@ class Plate(private val c: Context) {
     fun outline(canvas: Canvas, accent: Boolean) {
         if (accent) {
             line.shader = null
-            line.color = Skin.RED
+            line.color = Skin.accent
         } else {
             if (litHeight != face.height() || litDark != Skin.dark || line.shader == null) {
                 litHeight = face.height()

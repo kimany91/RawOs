@@ -14,7 +14,8 @@ import android.widget.TextView
 
 /** Bottom panel used for settings and for the menu of an app. */
 class Sheet(c: Context) : FrameLayout(c) {
-    class Row(val label: String, val value: (() -> String)? = null, val closes: Boolean = value == null, val action: () -> Unit)
+    /** [tone] is the colour of the value, when it says something. */
+    class Row(val label: String, val value: (() -> String)? = null, val closes: Boolean = value == null, val tone: (() -> Int)? = null, val action: () -> Unit)
 
     val isOpen get() = visibility == VISIBLE && !closing
     private var closing = false
@@ -26,7 +27,6 @@ class Sheet(c: Context) : FrameLayout(c) {
 
     init {
         visibility = GONE
-        setBackgroundColor(0xB3000000.toInt())
         setOnClickListener { close() }
         addView(scroll, LayoutParams(-1, -2, Gravity.BOTTOM))
     }
@@ -37,8 +37,10 @@ class Sheet(c: Context) : FrameLayout(c) {
         panel.setPadding(0, 0, 0, bottom + context.dp(8))
     }
 
-    /** [note] explains what the rows are for. */
-    fun show(title: String, rows: List<Row>, note: String? = null) {
+    /** [note] explains what the rows are for. [content] comes before them, with the home screen in sight behind. */
+    fun show(title: String, rows: List<Row>, note: String? = null, content: View? = null) {
+        setBackgroundColor(if (content != null) 0x14000000 else 0xB3000000.toInt())
+        val again = isOpen
         panel.removeAllViews()
         val m = context.dp(20)
         val head = TextView(context).apply {
@@ -48,6 +50,7 @@ class Sheet(c: Context) : FrameLayout(c) {
         panel.addView(head)
         val text = TextView(context).apply { text = note; typeface = Skin.mono; textSize = 11.5f; setLineSpacing(0f, 1.35f); setPadding(m, 0, m, m) }
         if (note != null) panel.addView(text)
+        if (content != null) panel.addView(content, LinearLayout.LayoutParams(-1, -2))
         val views = rows.map { RowView(context, it) { if (it.closes) close(); it.action(); restyle() } }
         views.forEach { panel.addView(it, LinearLayout.LayoutParams(-1, context.dp(56))) }
         restyle = {
@@ -59,11 +62,12 @@ class Sheet(c: Context) : FrameLayout(c) {
         restyle()
         closing = false
         visibility = VISIBLE
-        alpha = 0f
+        // From one panel to another, only the panel moves
+        alpha = if (again) 1f else 0f
         motion?.cancel()
         post {
             val h = scroll.height.toFloat()
-            motion = animate(1f, 0f, 220, { scroll.translationY = it * h; alpha = 1 - it })
+            motion = animate(1f, 0f, 220, { scroll.translationY = it * h; if (!again) alpha = 1 - it })
         }
     }
 
@@ -99,15 +103,16 @@ class Sheet(c: Context) : FrameLayout(c) {
         fun bind() {
             label.setTextColor(Skin.fg)
             value.text = row.value?.invoke()
-            value.setTextColor(Skin.tile)
-            value.setBackgroundColor(if (value.text == context.getString(R.string.off)) Skin.dim else Skin.fg)
+            val tone = row.tone?.invoke()
+            value.setTextColor(if (tone != null) Skin.on(tone) else Skin.tile)
+            value.setBackgroundColor(tone ?: if (value.text == context.getString(R.string.off)) Skin.dim else Skin.fg)
             invalidate()
         }
 
         override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
 
         override fun onDraw(canvas: Canvas) {
-            line.color = if (isPressed) Skin.RED else Skin.line
+            line.color = if (isPressed) Skin.accent else Skin.line
             canvas.drawRect(context.dp(20f), 0f, width - context.dp(20f), context.dp(1f), line)
         }
     }

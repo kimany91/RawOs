@@ -272,7 +272,7 @@ class MementoGrid(c: Context) : View(c) {
         for (k in lots.indices) {
             if (filled[k] == 0) continue
             val group = k / SIZES
-            dot.color = when (group / ALPHAS) { 0 -> Skin.line; 1 -> Skin.fg; else -> Skin.RED }
+            dot.color = when (group / ALPHAS) { 0 -> Skin.line; 1 -> Skin.fg; else -> Skin.accent }
             dot.alpha = 255 * (group % ALPHAS + 1) / ALPHAS
             dot.strokeWidth = (k % SIZES + 1).toFloat()
             canvas.drawPoints(lots[k]!!, 0, filled[k], dot)

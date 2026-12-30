@@ -393,7 +393,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         // The marker is as long as the first and the last column are apart
         val a = scroll[page * columns] / width
         val z = scroll[page * columns + columns - 1] / width
-        dots.color = Skin.RED
+        dots.color = Skin.accent
         canvas.drawRect(x + min(a, z) * step, y, x + max(a, z) * step + q, y + q, dots)
     }
 

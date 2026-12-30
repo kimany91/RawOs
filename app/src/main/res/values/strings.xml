@@ -115,4 +115,30 @@
     <string name="drawer">DRAWER</string>
     <string name="drawer_name">Name of the drawer</string>
     <string name="drawer_empty">Undo this drawer</string>
+    <string name="set_accent">Colour</string>
+    <string-array name="families">
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Turquoise</item>
+        <item>Blue</item>
+        <item>Purple</item>
+        <item>Pink</item>
+        <item>Brown</item>
+        <item>Neon</item>
+    </string-array>
+    <!-- Eight of each family, in the order of Shades.kt -->
+    <string-array name="shades">
+        <item>Raw</item><item>Poppy</item><item>Vermilion</item><item>Cherry</item><item>Ruby</item><item>Garnet</item><item>Brick</item><item>Salmon</item>
+        <item>Orange</item><item>Mandarin</item><item>Coral</item><item>Apricot</item><item>Pumpkin</item><item>Copper</item><item>Rust</item><item>Amber</item>
+        <item>Sun</item><item>Lemon</item><item>Canary</item><item>Vanilla</item><item>Straw</item><item>Gold</item><item>Honey</item><item>Mustard</item>
+        <item>Sage</item><item>Apple</item><item>Mint</item><item>Emerald</item><item>Lime</item><item>Olive</item><item>Forest</item><item>Pine</item>
+        <item>Turquoise</item><item>Cyan</item><item>Lagoon</item><item>Aquamarine</item><item>Celadon</item><item>Jade</item><item>Teal</item><item>Petrol</item>
+        <item>Azure</item><item>Sky</item><item>Ice</item><item>Royal</item><item>Cobalt</item><item>Denim</item><item>Slate</item><item>Navy</item>
+        <item>Violet</item><item>Lavender</item><item>Lilac</item><item>Mauve</item><item>Amethyst</item><item>Indigo</item><item>Plum</item><item>Aubergine</item>
+        <item>Candy</item><item>Blossom</item><item>Powder</item><item>Flamingo</item><item>Fuchsia</item><item>Magenta</item><item>Raspberry</item><item>Dusty rose</item>
+        <item>Caramel</item><item>Sand</item><item>Hazelnut</item><item>Terracotta</item><item>Chocolate</item><item>Coffee</item><item>Taupe</item><item>Cinnamon</item>
+        <item>Green</item><item>Yellow</item><item>Cyan</item><item>Blue</item><item>Purple</item><item>Pink</item><item>Red</item><item>Orange</item>
+    </string-array>
 </resources>

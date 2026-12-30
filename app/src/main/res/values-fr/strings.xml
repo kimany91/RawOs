@@ -113,4 +113,30 @@
     <string name="drawer">TIROIR</string>
     <string name="drawer_name">Nom du tiroir</string>
     <string name="drawer_empty">Défaire ce tiroir</string>
+    <string name="set_accent">Couleur</string>
+    <string-array name="families">
+        <item>Rouge</item>
+        <item>Orange</item>
+        <item>Jaune</item>
+        <item>Vert</item>
+        <item>Turquoise</item>
+        <item>Bleu</item>
+        <item>Violet</item>
+        <item>Rose</item>
+        <item>Marron</item>
+        <item>Néon</item>
+    </string-array>
+    <!-- Eight of each family, in the order of Shades.kt -->
+    <string-array name="shades">
+        <item>Raw</item><item>Coquelicot</item><item>Vermillon</item><item>Cerise</item><item>Rubis</item><item>Grenat</item><item>Brique</item><item>Saumon</item>
+        <item>Orange</item><item>Mandarine</item><item>Corail</item><item>Abricot</item><item>Citrouille</item><item>Cuivre</item><item>Rouille</item><item>Ambre</item>
+        <item>Soleil</item><item>Citron</item><item>Canari</item><item>Vanille</item><item>Paille</item><item>Or</item><item>Miel</item><item>Moutarde</item>
+        <item>Sauge</item><item>Pomme</item><item>Menthe</item><item>Émeraude</item><item>Anis</item><item>Olive</item><item>Forêt</item><item>Sapin</item>
+        <item>Turquoise</item><item>Cyan</item><item>Lagon</item><item>Aigue-marine</item><item>Céladon</item><item>Jade</item><item>Canard</item><item>Pétrole</item>
+        <item>Azur</item><item>Ciel</item><item>Glacier</item><item>Roi</item><item>Cobalt</item><item>Denim</item><item>Ardoise</item><item>Marine</item>
+        <item>Violet</item><item>Lavande</item><item>Lilas</item><item>Mauve</item><item>Améthyste</item><item>Indigo</item><item>Prune</item><item>Aubergine</item>
+        <item>Bonbon</item><item>Dragée</item><item>Poudré</item><item>Flamant</item><item>Fuchsia</item><item>Magenta</item><item>Framboise</item><item>Vieux rose</item>
+        <item>Caramel</item><item>Sable</item><item>Noisette</item><item>Terracotta</item><item>Chocolat</item><item>Café</item><item>Taupe</item><item>Cannelle</item>
+        <item>Vert</item><item>Jaune</item><item>Cyan</item><item>Bleu</item><item>Violet</item><item>Rose</item><item>Rouge</item><item>Orange</item>
+    </string-array>
 </resources>

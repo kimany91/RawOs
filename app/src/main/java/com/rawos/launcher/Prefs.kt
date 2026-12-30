@@ -18,6 +18,11 @@ class Prefs(c: Context) {
     /** Access to contacts and the rest has been asked for at least once. */
     var asked by flag(false)
 
+    /** The secondary colour, one of [Shades]. */
+    var accent: Int
+        get() = sp.getInt("accent", Skin.RED)
+        set(v) = sp.edit().putInt("accent", v).apply()
+
     /** Date of birth, for the memento mori. */
     var birth: LocalDate?
         get() = sp.getString("birth", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }

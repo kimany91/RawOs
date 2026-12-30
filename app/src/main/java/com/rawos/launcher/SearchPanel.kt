@@ -191,6 +191,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         title.setTextColor(Skin.fg)
         input.setTextColor(Skin.fg)
         input.setHintTextColor(Skin.dim)
+        Skin.paint(input)
         count.setTextColor(Skin.mark)
         empty.setTextColor(Skin.dim)
         for (b in listOf(web, store, music)) b.setTextColor(Skin.fg)
@@ -597,7 +598,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
                 if (swept < 1f) {
                     val long = half * 1.1f * sin(PI * swept).toFloat()
                     val x = lerp(area.left, area.right, swept)
-                    paint.color = Skin.RED
+                    paint.color = Skin.accent
                     canvas.drawRect(max(area.left + frame.radius, x - long), frame.face.bottom - context.dp(3f), min(area.right - frame.radius, x), frame.face.bottom, paint)
                 }
                 frame.outline(canvas, false)

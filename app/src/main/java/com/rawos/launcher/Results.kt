@@ -215,7 +215,7 @@ class Results(c: Context) : ScrollView(c) {
         override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
 
         override fun onDraw(canvas: Canvas) {
-            line.color = if (isPressed) Skin.RED else Skin.line
+            line.color = if (isPressed) Skin.accent else Skin.line
             canvas.drawRect(0f, 0f, width.toFloat(), context.dp(1f), line)
         }
     }
@@ -292,7 +292,7 @@ class Results(c: Context) : ScrollView(c) {
         }
 
         private fun sign(canvas: Canvas, g: Glyph) {
-            if (g == Glyph.MISSED) paint.color = Skin.mark
+            if (g == Glyph.MISSED) paint.color = Skin.alert
             g.draw(canvas, plate.face.centerX(), plate.face.centerY(), context.dp(18f), paint)
         }
     }

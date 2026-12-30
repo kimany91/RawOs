@@ -246,7 +246,7 @@ class ClockWidget(c: Context) : WidgetView(c) {
                 2 -> w - k * w to t
                 else -> 0f to t - k * t
             }
-            dot.color = if (i == s) Skin.RED else if (i < s) Skin.fg else Skin.line
+            dot.color = if (i == s) Skin.accent else if (i < s) Skin.fg else Skin.line
             canvas.drawRect(frame.left + pad + x, pad + y, frame.left + pad + x + q, pad + y + q, dot)
         }
     }
@@ -266,7 +266,7 @@ class DateWidget(c: Context) : WidgetView(c) {
         val pad = context.dp(12f)
         val m = big.fontMetrics
         canvas.drawText(f("dd"), frame.left + pad, height / 2f - (m.ascent + m.descent) / 2, big)
-        small.color = Skin.RED
+        small.color = Skin.accent
         canvas.drawText(f("EEE"), frame.right - pad, height / 2f - context.dp(4f), small)
         small.color = Skin.dim
         canvas.drawText(f("MMM"), frame.right - pad, height / 2f + context.dp(13f), small)
@@ -294,7 +294,7 @@ class BatteryWidget(c: Context) : WidgetView(c) {
         val w = (frame.width() - 2 * pad - 9 * gap) / 10
         val lit = (level + 9) / 10
         for (n in 0 until 10) {
-            cell.color = if (n >= lit) Skin.line else if (level <= 20 || (charging && n == lit - 1)) Skin.RED else Skin.fg
+            cell.color = if (n >= lit) Skin.line else if (level <= 20 && !charging) Skin.RED else if (charging && n == lit - 1) Skin.accent else Skin.fg
             val x = frame.left + pad + n * (w + gap)
             canvas.drawRect(x, height - pad - w, x + w, height - pad, cell)
         }

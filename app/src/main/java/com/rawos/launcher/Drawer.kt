@@ -137,6 +137,7 @@ class Drawer(c: Context) : FrameLayout(c) {
         title.setText(folder.label); title.setTextColor(Skin.fg); title.setHintTextColor(Skin.dim)
         title.isCursorVisible = false
         count.setTextColor(Skin.mark)
+        Skin.paint(title)
         shape()
         isOpen = true
         visibility = VISIBLE

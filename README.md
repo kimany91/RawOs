@@ -1,8 +1,8 @@
 # RawOs
 
-Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, un seul rouge.
+Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, une seule couleur vive, rouge ou au choix.
 
-![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori en semaines puis en jours, thème clair en couleur](docs/apercu.png)
+![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori, choix de la couleur en sombre puis en clair](docs/apercu.png)
 
 (Aperçu produit par les tests, avec des apps factices.)
 
@@ -23,7 +23,14 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 L'accueil ne montre que les apps choisies (réglages > **Apps de l'accueil**) ; toutes les autres sont dans la recherche.
 Pour créer une page, déplacer une app jusqu'au bord droit de l'écran.
 
-Réglages : launcher par défaut, apps de l'accueil, sources de recherche, thème sombre/clair, icônes mono/couleur, fond d'écran, animation, son, rotation.
+Réglages : launcher par défaut, apps de l'accueil, sources de recherche, thème sombre/clair, couleur secondaire, icônes mono/couleur, fond d'écran, animation, son, rotation.
+
+## Couleur
+
+Réglages > **Couleur** : 80 nuances en 10 familles (vert sauge, vert pomme, bleu ciel, rose poudré, néon…). Elle remplace le rouge partout, l'accueil changeant en direct derrière le panneau.
+
+- Une nuance qui se fondrait dans le thème sombre ou clair est ajustée juste assez pour rester visible.
+- Restent rouges, parce qu'ils alertent : la batterie faible et les appels manqués. L'icône de RawOs dans les autres apps du système ne change pas non plus.
 
 ## Tiroirs
 
@@ -101,6 +108,7 @@ Utiliser une clé privée avant toute publication sur un store.
 | `HomeView.kt` | Pages et leurs ressorts, dock, glisser-déposer |
 | `Frames.kt` | Cadres : apps, tiroirs, horloge, date, batterie |
 | `Drawer.kt` | Tiroir ouvert |
+| `Skin.kt`, `Palette.kt` | Couleurs, polices, mouvements ; choix de la couleur secondaire |
 | `MementoActivity.kt`, `MementoGrid.kt`, `Life.kt`, `Wheel.kt` | Memento mori : écran, grille, calcul des semaines, molettes |
 | `Plate.kt` | Relief des cadres |
 | `SearchPanel.kt`, `Results.kt`, `Glyph.kt` | Recherche : panneau, cartes de résultats, pictogrammes |

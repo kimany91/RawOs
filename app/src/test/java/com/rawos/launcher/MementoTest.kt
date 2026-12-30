@@ -64,12 +64,15 @@ class MementoTest : OnPhone() {
 
     @Test fun `in the light, from its own icon`() {
         prefs.birth = LocalDate.of(1999, 6, 12); prefs.dark = false
+        prefs.accent = 0xFF7A5B45.toInt()
         prefs.placed = prefs.placed!! // Same apps, new colours
         launch()
         val m = open(); run(200); shot("mm_light_grow"); run(3400); shot("mm_light")
         assertTrue(m.grid.atRest)
         m.grid.scale = 1f; run(400); shot("mm_light_year")
         m.edit(); run(1800); shot("mm_light_edit")
+        assertEquals("the accent comes along", 0xFF7A5B45.toInt(), Skin.accent)
+        Skin.chosen = Skin.RED; Skin.dark = true
     }
 
     private fun resources() = activity.resources.displayMetrics.density

@@ -24,7 +24,7 @@ class BootView(c: Context) : View(c) {
     private var run: ValueAnimator? = null
     private val sprite = Paint().apply { isFilterBitmap = false } // on by default since Android 10
     private val text = TextPaint(Skin.text(Skin.dots, c.sp(22f), Paint.Align.CENTER))
-    private val dot = Paint().apply { color = Skin.RED }
+    private val dot = Paint()
     private val dst = RectF()
 
     val isRunning get() = run?.isRunning == true
@@ -36,6 +36,7 @@ class BootView(c: Context) : View(c) {
         this.app = app
         sprite.colorFilter = if (app.icon?.mask == true) PorterDuffColorFilter(Skin.fg, PorterDuff.Mode.SRC_IN) else null
         name = TextUtils.ellipsize(app.label.uppercase(), text, resources.displayMetrics.widthPixels * 0.8f, TextUtils.TruncateAt.END).toString()
+        dot.color = Skin.accent
         t = 0f
         visibility = VISIBLE
         bringToFront()

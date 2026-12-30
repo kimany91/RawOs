@@ -88,6 +88,23 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
 
     fun serial(u: UserHandle) = users.getSerialNumberForUser(u)
 
+    /** RawOs's own icons as they are drawn, in red. */
+    private val plain = HashMap<App, Icon>()
+
+    /** Those follow the accent. Called on the worker. */
+    private fun own(app: App, icon: Icon): Icon { plain[app] = icon; return Icons.repaint(icon, Skin.accent) }
+
+    /** Another accent: only the icons of RawOs have to change. */
+    fun recolor() {
+        val gen = generation
+        worker.execute {
+            if (color) for ((app, icon) in plain.toMap()) {
+                val new = Icons.repaint(icon, Skin.accent)
+                main.post { if (gen == generation) { app.icon = new; onIcon(app) } }
+            }
+        }
+    }
+
     fun load(size: Int, color: Boolean, dark: Boolean = this.dark) {
         if (size <= 0) return
         this.dark = dark
@@ -95,6 +112,7 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
         this.color = color
         val gen = ++generation
         worker.execute {
+            plain.clear()
             val infos = users.userProfiles.flatMap { u ->
                 runCatching { launcher.getActivityList(null, u) }.getOrDefault(emptyList())
             }
@@ -114,6 +132,7 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
                     if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(if (app.component.className == MementoActivity::class.java.name) R.drawable.ic_memento_mono else R.drawable.ic_mono)!!, Color.WHITE, size, false)
                     else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color, dark) }
                         ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color, dark)
+                            .let { if (app.component.packageName == c.packageName) own(app, it) else it }
                 }.getOrNull() ?: continue
                 main.post { app.icon = icon; if (gen == generation) onIcon(app) }
             }

@@ -44,6 +44,7 @@ class MementoActivity : Activity() {
         val prefs = Prefs(this)
         Skin.load(this)
         Skin.dark = prefs.dark
+        Skin.chosen = prefs.accent
         val b = intent.sourceBounds
         memento = Memento(this, prefs, b?.let { RectF(it) }) { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
         setContentView(memento)
@@ -427,7 +428,7 @@ class MementoFront(c: Context, private val grid: MementoGrid) : View(c) {
         val third = (r - l) / 3
         val at = l + third * (grid.scale + 0.5f)
         val pull = abs(grid.scale - mode) * third * 0.5f
-        ink.tone(Skin.RED, 1f)
+        ink.tone(Skin.accent, 1f)
         canvas.drawRect(at - q / 2 - pull / 2, b - q, at + q / 2 + pull / 2, b, ink)
 
         if (grid.atRest && grid.lens == 0f) beat(canvas)
@@ -442,7 +443,7 @@ class MementoFront(c: Context, private val grid: MementoGrid) : View(c) {
             val u = (ms - start) / 620f
             if (u !in 0f..1f) continue
             val h = side / 2 + context.dp(if (start == 0f) 9f else 15f) * (1 - (1 - u) * (1 - u))
-            ring.color = Skin.RED
+            ring.color = Skin.accent
             ring.alpha = (255 * (1 - u) * shown).toInt()
             canvas.drawRect(grid.nowX() - h, grid.nowY() - h, grid.nowX() + h, grid.nowY() + h, ring)
         }

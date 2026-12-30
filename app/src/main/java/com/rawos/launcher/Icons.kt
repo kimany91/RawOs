@@ -68,6 +68,23 @@ object Icons {
         return Icon(Bitmap.createScaledBitmap(art, size, size, true), false, back)
     }
 
+    /** Gives what is red in [icon] another colour, soft edges included. For our own icons only. */
+    fun repaint(icon: Icon, accent: Int): Icon {
+        if (icon.mask || accent == Skin.RED) return icon
+        val w = icon.bitmap.width; val h = icon.bitmap.height
+        val px = IntArray(w * h)
+        icon.bitmap.getPixels(px, 0, w, 0, 0, w, h)
+        val span = Color.red(Skin.RED) - Color.green(Skin.RED)
+        for (i in px.indices) {
+            val p = px[i]
+            val share = ((Color.red(p) - Color.green(p)).toFloat() / span).coerceIn(0f, 1f)
+            if (share < 0.02f) continue
+            fun move(now: Int, red: Int, to: Int) = (now + (to - red) * share).toInt().coerceIn(0, 255)
+            px[i] = Color.argb(Color.alpha(p), move(Color.red(p), Color.red(Skin.RED), Color.red(accent)), move(Color.green(p), Color.green(Skin.RED), Color.green(accent)), move(Color.blue(p), Color.blue(Skin.RED), Color.blue(accent)))
+        }
+        return Icon(Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), false, icon.edge)
+    }
+
     /** A flat sign in one colour, on white like Google's own icons, or on the dark plate. */
     fun symbol(d: Drawable, tint: Int, size: Int, color: Boolean, dark: Boolean = false): Icon {
         val n = size * 3 / 2

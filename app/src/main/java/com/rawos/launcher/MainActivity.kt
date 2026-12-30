@@ -1,6 +1,7 @@
 package com.rawos.launcher
 
 import android.animation.ValueAnimator
+import android.animation.ArgbEvaluator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
@@ -214,6 +215,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     @Suppress("DEPRECATION")
     private fun applySkin() {
         Skin.dark = prefs.dark
+        if (recoloring?.isRunning != true) Skin.chosen = prefs.accent
         Skin.wallpaper = prefs.wallpaper
         // The window always lets the wallpaper through, as the manifest says: the system does not
         // follow a window that changes its mind. The raw background is painted over it.
@@ -223,8 +225,34 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         window.decorView.systemUiVisibility = ui
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         search.applySkin()
+        repaint()
+    }
+
+    private fun repaint() {
         for (i in 0 until home.childCount) home.getChildAt(i).invalidate()
         home.invalidate()
+    }
+
+    private var recoloring: ValueAnimator? = null
+
+    /** The home screen slides from one accent to the other. */
+    private fun recolor(to: Int, step: () -> Unit) {
+        prefs.accent = to
+        val from = Skin.chosen
+        val mix = ArgbEvaluator()
+        recoloring?.cancel()
+        recoloring = animate(0f, 1f, 260, { Skin.chosen = mix.evaluate(it, from, to) as Int; repaint(); step() }) {
+            Skin.chosen = to
+            search.applySkin()
+            apps.recolor()
+            step()
+        }
+    }
+
+    private fun palette() {
+        lateinit var view: Palette
+        view = Palette(this, prefs.accent) { recolor(it, view::repaint) }
+        sheet.show(getString(R.string.set_accent), emptyList(), content = view)
     }
 
     /** Blurs what is behind search. Before Android 12 there is only the veil. */
@@ -551,6 +579,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             rows += Sheet.Row(getString(s.label), { getString(if (finder.has(s)) R.string.connected else R.string.connect) }, closes = false) { allow(s) }
         }
         rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin(); if (prefs.color) apps.load(tile, true, it) }
+        rows += Sheet.Row(getString(R.string.set_accent), { Shades.name(this, prefs.accent).uppercase() }, closes = false, tone = { Skin.accent }) { palette() }
         rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it, prefs.dark) }
         rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; applySkin() }
         rows += toggle(R.string.set_boot, R.string.on, R.string.off, { prefs.boot }) { prefs.boot = it }

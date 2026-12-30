@@ -19,12 +19,10 @@
     <string name="color">COULEUR</string>
     <string name="set_background">Fond</string>
     <string name="raw">RAW</string>
-    <string name="wallpaper">FOND D’ÉCRAN</string>
+    <string name="wallpaper">PHOTO</string>
     <string name="set_boot">Animation d’ouverture</string>
     <string name="set_sound">Son au lancement</string>
-    <string name="set_tilt">Tourner le tel = page</string>
-    <string name="on">OUI</string>
-    <string name="off">NON</string>
+    <string name="set_tilt">Tourner pour changer de page</string>
     <string name="cant_open">Impossible d’ouvrir cette app</string>
     <string name="battery">BATTERIE</string>
     <string name="charging">EN CHARGE</string>
@@ -48,7 +46,6 @@
     <string name="src_files">Fichiers et photos</string>
     <string name="src_all">Tout</string>
     <string name="src_hint">Rien ne sort de ton téléphone</string>
-    <string name="src_ok">Sources de recherche</string>
     <string name="allow">AUTORISER</string>
     <string name="call">Appeler</string>
     <string name="write">Message</string>
@@ -61,7 +58,6 @@
     <string name="src_instagram">Instagram</string>
     <string name="src_spotify">Spotify</string>
     <string name="connect">CONNECTER</string>
-    <string name="connected">CONNECTÉ</string>
     <string name="ig_followed">Tu suis ce compte</string>
     <string name="ig_follower">Te suit</string>
     <string name="ig_exact">Ouvrir ce nom exact</string>
@@ -162,7 +158,31 @@
     <string name="tk_warn_title">%1$s : ta flamme faiblit</string>
     <string name="tk_warn">Plus que %1$d h pour la raviver.</string>
     <string name="tk_warn_streak">Plus que %1$d h pour garder ta série de %2$d.</string>
-    <string name="set_accent">Couleur</string>
+    <string name="cs_style">STYLE</string>
+    <string name="cs_home">ACCUEIL</string>
+    <string name="cs_links">COMPTES</string>
+    <string name="cs_tools">OUTILS</string>
+    <string name="cs_close">Fermer</string>
+    <string name="cs_is_default">RawOs est ton accueil</string>
+    <string name="cs_not_default">Un autre accueil est encore choisi</string>
+    <string name="cs_apps">%1$d sur l’accueil et le dock</string>
+    <string name="cs_boot">Le logo grossit depuis le centre</string>
+    <string name="cs_sound">Deux notes, jamais en silencieux</string>
+    <string name="cs_tilt">D’un coup de poignet</string>
+    <string name="cs_searched">Dans la recherche</string>
+    <string name="cs_ignored">Pas dans la recherche</string>
+    <string name="cs_spotify">Titres, artistes et playlists</string>
+    <string name="cs_instagram">Trouver les gens que tu suis</string>
+    <string name="cs_linked">Connecté</string>
+    <string name="cs_followed">Comptes suivis : %1$d</string>
+    <string name="cs_no_torch">Aucune torche</string>
+    <string name="cs_torches">Torches allumées : %1$d / %2$d</string>
+    <string name="cs_remind">Rappels des flammes</string>
+    <string name="cs_remind_note">Avant qu’elles ne s’éteignent</string>
+    <string name="cs_born">Depuis le %1$s</string>
+    <string name="cs_unborn">Ta vie en semaines</string>
+    <string name="cs_system">Paramètres du téléphone</string>
+    <string name="cs_system_note">Ceux d’Android</string>
     <string-array name="families">
         <item>Rouge</item>
         <item>Orange</item>

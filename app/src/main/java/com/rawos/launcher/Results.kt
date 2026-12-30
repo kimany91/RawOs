@@ -29,7 +29,7 @@ class Results(c: Context) : ScrollView(c) {
     var tile = c.dp(70)
     var columns = 4
     var onOpen: (App, View) -> Unit = { _, _ -> }
-    var onMenu: (App) -> Unit = {}
+    var onMenu: (App, TileView) -> Unit = { _, _ -> }
     /** Opens the app a card belongs to. */
     var onHome: (Section) -> Unit = {}
     /** Asks for access to a source, or to all of them. */
@@ -85,7 +85,7 @@ class Results(c: Context) : ScrollView(c) {
                 TileView(context, tile).apply {
                     app = a
                     layoutParams = ViewGroup.LayoutParams(-1, tile + TileView.labelHeight(context).toInt() + context.dp(8))
-                    setOnLongClickListener { onMenu(a); true }
+                    setOnLongClickListener { onMenu(a, this); true }
                 }
             }) { v ->
                 (v as TileView).marks = Search.marks(a.label, query)

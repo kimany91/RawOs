@@ -131,10 +131,7 @@ class LauncherTest : OnPhone() {
         assertTrue(second.isNotEmpty() && second.none { it in first })
         rotate(-4f, 200); rotate(0f, 1500)
         assertEquals(first, visible())
-        activity.settings(); settle()
-        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
-        panel.getChildAt(panel.childCount - 1).performClick()
-        sheet.close(); settle()
+        set(1, "Tourner"); console.close(); settle()
         rotate(4f, 200); rotate(0f, 1000)
         assertEquals(first, visible())
     }
@@ -147,10 +144,7 @@ class LauncherTest : OnPhone() {
     }
 
     @Test fun `picking apps adds and removes them from home only`() {
-        activity.settings(); settle()
-        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
-        (1 until panel.childCount).map(panel::getChildAt).first { ((it as ViewGroup).getChildAt(0) as android.widget.TextView).text == "Apps de l’accueil" }.performClick()
-        settle()
+        set(1, "Apps de")
         assertTrue(search.isOpen)
         fun inList(v: View): TileView? = (v as? TileView)?.takeIf { it.app?.label == "Banque" } ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { inList(g.getChildAt(it)) } }
         assertTrue(inList(search)!!.marked)
@@ -215,11 +209,11 @@ class LauncherTest : OnPhone() {
     @Test fun `long press shows the menu and removing hides the app from home only`() {
         val (x, y) = center(tile("Agenda"))
         val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, x, y, down); run(700); touch(MotionEvent.ACTION_UP, x, y, down)
+        touch(MotionEvent.ACTION_DOWN, x, y, down); run(700); assertTrue("before letting go", bubble.isOpen); touch(MotionEvent.ACTION_UP, x, y, down)
         settle(); shot("menu")
-        assertTrue(sheet.isOpen)
-        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
-        panel.getChildAt(1).performClick(); settle()
+        assertTrue(bubble.isOpen)
+        named(bubble, "Retirer").performClick(); settle()
+        assertFalse(bubble.isOpen)
         assertTrue(tiles().none { it.app!!.label == "Agenda" })
     }
 
@@ -228,20 +222,24 @@ class LauncherTest : OnPhone() {
         val down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, 3f, y, down); run(700); touch(MotionEvent.ACTION_UP, 3f, y, down)
         settle(); shot("settings")
-        assertTrue(sheet.isOpen)
-        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
-        fun tap(label: String) = (1 until panel.childCount).map(panel::getChildAt).first { ((it as ViewGroup).getChildAt(0) as android.widget.TextView).text == label }.performClick()
-        tap("Thème"); settle(); shot("settings_light")
-        sheet.close(); settle(); shot("light")
-        activity.settings(); settle(); tap("Icônes"); settle()
-        sheet.close(); settle(); shot("light_color")
+        assertTrue(console.isOpen)
+        // Icons are made on another thread: new tiles only come once it has begun
+        fun flip(name: String) {
+            val old = tiles().first().app
+            set(0, name); console.close(); settle()
+            val end = System.nanoTime() + 20_000_000_000L
+            while (tiles().first().app === old && System.nanoTime() < end) { Thread.sleep(5); run(1) }
+            settle()
+        }
+        named(console, "Thème").performClick(); for (i in 1..4) { run(112); shot("cs_wave_$i") }; settle(); shot("settings_light")
+        console.close(); settle(); shot("light")
+        flip("Icônes"); shot("light_color")
         // The icons follow the theme at once
         fun plates() = tiles().map { Color.luminance(it.app!!.icon!!.bitmap.getPixel(2, 2)) }
         assertTrue("${plates()}", plates().any { it > 0.9f })
-        activity.settings(); settle(); tap("Thème"); settle()
-        sheet.close(); settle(); shot("dark_color")
+        flip("Thème"); shot("dark_color")
         assertTrue("${plates()}", plates().none { it > 0.9f })
-        activity.settings(); settle(); tap("Thème"); settle(); sheet.close(); settle()
+        flip("Thème")
         assertTrue("${plates()}", plates().any { it > 0.9f })
         assertFalse(Prefs(activity).dark)
         assertTrue(Prefs(activity).color)
@@ -337,12 +335,10 @@ class LauncherTest : OnPhone() {
         fun back() = Color.alpha((root.background as ColorDrawable).color)
         window(); assertEquals("raw hides it", 255, back())
         val same = activity
-        activity.settings(); settle()
-        val panel = (sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
-        fun tap() = (1 until panel.childCount).map(panel::getChildAt).first { ((it as ViewGroup).getChildAt(0) as android.widget.TextView).text == "Fond" }.performClick()
-        tap(); settle()
+        fun tap() = set(0, "Fond")
+        tap()
         window(); assertTrue("${back()}", back() < 80)
-        assertTrue(activity === same && !same.isFinishing && sheet.isOpen)
-        tap(); settle(); assertEquals(255, back())
+        assertTrue(activity === same && !same.isFinishing && console.isOpen)
+        tap(); assertEquals(255, back())
     }
 }

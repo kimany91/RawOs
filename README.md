@@ -2,7 +2,7 @@
 
 Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monochrome, matrice de points, une seule couleur vive, rouge ou au choix.
 
-![Accueil avec un tiroir, tiroir ouvert, recherche, memento mori, TASK, serment, choix de la couleur](docs/apercu.png)
+![Tiroir ouvert, recherche, menu d’une app, memento mori, TASK, réglages : style et comptes](docs/apercu.png)
 
 (Aperçu produit par les tests, avec des apps factices.)
 
@@ -18,17 +18,22 @@ Launcher Android inspiré de Nothing OS : cadres carrés en léger relief, monoc
 | Toucher l'heure | Memento mori |
 | Déposer une app sur une autre | Crée un tiroir |
 | Toucher une app | Le logo grossit depuis le centre (0,25 s), puis l'app |
-| Appui long sur une app | Menu (ajouter à l'accueil, retirer…) ; en gardant le doigt et en bougeant, déplace l'app (dock compris) |
-| Appui long sur l'horloge ou un vide, ou app « RawOs » | Réglages |
+| Appui long sur une app | Menu accroché à l'icône (raccourcis de l'app, ajouter ou retirer de l'accueil, infos, désinstaller), jamais sous le clavier ; en gardant le doigt et en bougeant, déplace l'app (dock compris) |
+| App « RawOs », ou appui long sur l'horloge ou un vide | Réglages |
 
-L'accueil ne montre que les apps choisies (réglages > **Apps de l'accueil**) ; toutes les autres sont dans la recherche.
+L'accueil ne montre que les apps choisies (réglages > **Accueil** > **Apps de l'accueil**) ; toutes les autres sont dans la recherche.
 Pour créer une page, déplacer une app jusqu'au bord droit de l'écran.
 
-Réglages : launcher par défaut, apps de l'accueil, sources de recherche, thème sombre/clair, couleur secondaire, icônes mono/couleur, fond d'écran, animation, son, rotation.
+Les réglages sortent du carré de RawOs et ont quatre onglets, qu'on change en glissant, en touchant la barre ou en tournant le téléphone :
+
+- **Style** : aperçu vivant de l'accueil, thème sombre/clair, icônes mono/couleur, fond uni ou photo, couleur secondaire. Le changement part du doigt, en vague de carrés.
+- **Accueil** : launcher par défaut, apps de l'accueil, animation d'ouverture, son, rotation.
+- **Comptes** : Spotify, Instagram, et ce que la recherche peut lire (contacts, appels, agenda, fichiers).
+- **Outils** : TASK, rappels des flammes, Memento Mori, paramètres du téléphone.
 
 ## Couleur
 
-Réglages > **Couleur** : 80 nuances en 10 familles (vert sauge, vert pomme, bleu ciel, rose poudré, néon…). Elle remplace le rouge partout, l'accueil changeant en direct derrière le panneau.
+Réglages > **Style** : 80 nuances en 10 familles (vert sauge, vert pomme, bleu ciel, rose poudré, néon…). Elle remplace le rouge partout, l'aperçu changeant en direct.
 
 - Une nuance qui se fondrait dans le thème sombre ou clair est ajustée juste assez pour rester visible.
 - Restent rouges, parce qu'ils alertent : la batterie faible, les appels manqués et les croix de TASK. L'icône de RawOs dans les autres apps du système ne change pas non plus.
@@ -103,7 +108,7 @@ Sans connexion, le bouton **Spotify ↗** sous les résultats lance la même rec
 
 ## Installer
 
-Android 8.0 ou plus. Installer `app-release.apk`, ouvrir RawOs, puis appui long sur l'horloge > **Launcher par défaut**.
+Android 8.0 ou plus. Installer `app-release.apk`, ouvrir RawOs, toucher l'app RawOs > **Accueil** > **Launcher par défaut**.
 
 ## Compiler
 
@@ -124,6 +129,8 @@ Utiliser une clé privée avant toute publication sur un store.
 | `HomeView.kt` | Pages et leurs ressorts, dock, glisser-déposer |
 | `Frames.kt` | Cadres : apps, tiroirs, horloge, date, batterie |
 | `Drawer.kt` | Tiroir ouvert |
+| `Console.kt`, `Pieces.kt` | Réglages : onglets, aperçu, interrupteurs, vague de carrés |
+| `Bubble.kt` | Menu d'une app |
 | `Skin.kt`, `Palette.kt` | Couleurs, polices, mouvements ; choix de la couleur secondaire |
 | `MementoActivity.kt`, `MementoGrid.kt`, `Life.kt`, `Wheel.kt` | Memento mori : écran, grille, calcul des semaines, molettes |
 | `Tasks.kt`, `TorchView.kt`, `TaskForm.kt`, `Flame.kt` | TASK : page, torche et calendrier, création, dessin du feu |

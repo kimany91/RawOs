@@ -193,8 +193,8 @@ class DrawerTest : OnPhone() {
         val (x, y) = center(folders().single())
         val down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, x, y, down); run(700); touch(MotionEvent.ACTION_UP, x, y, down); settle()
-        assertTrue(sheet.isOpen); shot("dr_menu")
-        ((sheet.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup).getChildAt(1).performClick(); settle()
+        assertTrue(bubble.isOpen); shot("dr_menu")
+        named(bubble, "Défaire").performClick(); settle()
         assertTrue(boxes().isEmpty())
         val all = prefs.placed!!.filter { it != "|" } + prefs.dock!!
         assertTrue(key(n[0]) in all && key("Chrome") in all)

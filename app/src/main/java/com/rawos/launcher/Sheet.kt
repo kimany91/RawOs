@@ -14,8 +14,7 @@ import android.widget.TextView
 
 /** Bottom panel used for settings and for the menu of an app. */
 class Sheet(c: Context) : FrameLayout(c) {
-    /** [tone] is the colour of the value, when it says something. */
-    class Row(val label: String, val value: (() -> String)? = null, val closes: Boolean = value == null, val tone: (() -> Int)? = null, val action: () -> Unit)
+    class Row(val label: String, val value: (() -> String)? = null, val closes: Boolean = value == null, val action: () -> Unit)
 
     val isOpen get() = visibility == VISIBLE && !closing
     private var closing = false
@@ -37,10 +36,12 @@ class Sheet(c: Context) : FrameLayout(c) {
         panel.setPadding(0, 0, 0, bottom + context.dp(8))
     }
 
-    /** [note] explains what the rows are for. [content] comes before them, with the home screen in sight behind. */
-    fun show(title: String, rows: List<Row>, note: String? = null, content: View? = null) {
-        setBackgroundColor(if (content != null) 0x14000000 else 0xB3000000.toInt())
+    /** [note] explains what the rows are for. */
+    fun show(title: String, rows: List<Row>, note: String? = null) {
+        setBackgroundColor(0xB3000000.toInt())
         val again = isOpen
+        // It needs the room of the keyboard
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         panel.removeAllViews()
         val m = context.dp(20)
         val head = TextView(context).apply {
@@ -50,7 +51,6 @@ class Sheet(c: Context) : FrameLayout(c) {
         panel.addView(head)
         val text = TextView(context).apply { text = note; typeface = Skin.mono; textSize = 11.5f; setLineSpacing(0f, 1.35f); setPadding(m, 0, m, m) }
         if (note != null) panel.addView(text)
-        if (content != null) panel.addView(content, LinearLayout.LayoutParams(-1, -2))
         val views = rows.map { RowView(context, it) { if (it.closes) close(); it.action(); restyle() } }
         views.forEach { panel.addView(it, LinearLayout.LayoutParams(-1, context.dp(56))) }
         restyle = {
@@ -82,7 +82,7 @@ class Sheet(c: Context) : FrameLayout(c) {
 
     private class RowView(c: Context, private val row: Row, onTap: () -> Unit) : LinearLayout(c) {
         private val label = TextView(c)
-        private val value = TextView(c)
+        private val value = Slab(c)
         private val line = Paint()
 
         init {
@@ -91,8 +91,8 @@ class Sheet(c: Context) : FrameLayout(c) {
             setPadding(c.dp(20), 0, c.dp(20), 0)
             label.apply { text = row.label; typeface = Skin.mono; textSize = 13f; maxLines = 2 }
             value.apply {
-                typeface = Skin.monoBold; textSize = 11f; gravity = Gravity.CENTER; minWidth = c.dp(56)
-                setPadding(c.dp(10), c.dp(7), c.dp(10), c.dp(7))
+                textSize = 10f; minWidth = c.dp(56); strong = false; isClickable = false; isFocusable = false
+                setPadding(c.dp(12), c.dp(9), c.dp(12), c.dp(11))
                 visibility = if (row.value == null) View.GONE else View.VISIBLE
             }
             addView(label, LayoutParams(0, -2, 1f))
@@ -103,9 +103,7 @@ class Sheet(c: Context) : FrameLayout(c) {
         fun bind() {
             label.setTextColor(Skin.fg)
             value.text = row.value?.invoke()
-            val tone = row.tone?.invoke()
-            value.setTextColor(if (tone != null) Skin.on(tone) else Skin.tile)
-            value.setBackgroundColor(tone ?: if (value.text == context.getString(R.string.off)) Skin.dim else Skin.fg)
+            value.setTextColor(Skin.fg)
             invalidate()
         }
 

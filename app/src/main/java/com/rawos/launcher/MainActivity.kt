@@ -18,6 +18,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.hardware.Sensor
@@ -33,15 +34,19 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import android.window.SplashScreen
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.FormatStyle
+import java.time.format.DateTimeFormatter
 import android.Manifest
 import kotlin.math.ceil
 import kotlin.math.max
@@ -54,6 +59,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private lateinit var sheet: Sheet
     private lateinit var drawer: Drawer
     private lateinit var tasks: Tasks
+    private lateinit var console: Console
+    private lateinit var bubble: Bubble
     private lateinit var boot: BootView
     private lateinit var apps: Apps
     private lateinit var finder: Finder
@@ -74,6 +81,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private val tick = object : Runnable {
         override fun run() {
             if (!search.isOpen) home.widgets.forEach { it.tick() }
+            if (console.isOpen) { console.refresh(); console.preview?.invalidate() }
             // Midnight may pass while the screen is on
             val now = System.currentTimeMillis()
             if (now / 60000 != minute) { minute = now / 60000; waits() }
@@ -111,6 +119,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         drawer = Drawer(this).apply {
             onOpen = ::open
             onMenu = ::menu
+            onCarry = ::menuAway
             onProgress = ::blur
             onName = { f, s -> edit(f) { it.name = s } }
             onOrder = { f, apps -> edit(f) { b -> val gone = b.keys.filter { k -> k !in apps.map { it.key } }; b.keys.clear(); b.keys += apps.map { it.key } + gone } }
@@ -127,15 +136,23 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         tasks = Tasks(this, Torches(this)).apply {
             onProgress = { p ->
                 home.translationX = p * home.width
-                home.visibility = if (p >= 1f) View.INVISIBLE else View.VISIBLE
+                behind = p >= 1f; covered()
             }
             onChange = ::flames
             onMenu = ::menu
         }
+        console = Console(this).apply {
+            version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            onCover = { on ->
+                under = on; covered()
+                if (on) search.close(animated = false)
+            }
+        }
+        bubble = Bubble(this)
         sheet = Sheet(this)
         boot = BootView(this)
         root = FrameLayout(this)
-        for (v in listOf(home, search, drawer, tasks, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(home, search, drawer, tasks, console, bubble, sheet, boot)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         applySkin()
 
@@ -143,8 +160,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         root.setOnApplyWindowInsetsListener { _, i ->
             // Stable insets ignore the keyboard: only search makes room for it
             home.setInsets(i.stableInsetTop, i.stableInsetBottom)
-            sheet.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            sheet.setInsets(i.stableInsetTop, max(i.systemWindowInsetBottom, i.stableInsetBottom))
             drawer.setInsets(i.stableInsetTop, i.stableInsetBottom)
+            bubble.setInsets(i.stableInsetTop, max(i.systemWindowInsetBottom, i.stableInsetBottom))
+            console.setInsets(i.stableInsetTop, i.stableInsetBottom)
             tasks.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             search.setInsets(i.stableInsetTop, i.stableInsetBottom, max(0, i.systemWindowInsetBottom - i.stableInsetBottom))
             i
@@ -206,6 +225,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onStop() {
         super.onStop()
         boot.hide()
+        bubble.close(animated = false)
         if (!allowing) { search.close(animated = false); drawer.close(animated = false) }
     }
 
@@ -216,7 +236,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         if (reach(intent) || intent.action != Intent.ACTION_MAIN) return
         boot.hide()
         sheet.close()
-        if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
+        bubble.close()
+        if (console.isOpen) console.close() else if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()
     }
 
     @Deprecated("Still the only callback available on every supported version")
@@ -224,6 +245,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         when {
             boot.isRunning -> boot.hide()
             sheet.isOpen -> sheet.close()
+            bubble.isOpen -> bubble.close()
+            console.isOpen -> console.close()
             search.isOpen -> search.close()
             tasks.form.isOpen -> tasks.form.close()
             tasks.isOpen -> tasks.close()
@@ -254,6 +277,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     private fun repaint() {
         for (i in 0 until home.childCount) home.getChildAt(i).invalidate()
         home.invalidate()
+        console.repaint()
     }
 
     private var recoloring: ValueAnimator? = null
@@ -273,11 +297,10 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         }
     }
 
-    private fun palette() {
-        lateinit var view: Palette
-        view = Palette(this, prefs.accent) { recolor(it, view::repaint) }
-        sheet.show(getString(R.string.set_accent), emptyList(), content = view)
-    }
+    /** The torches, or the settings, hide the home screen entirely. */
+    private var behind = false
+    private var under = false
+    private fun covered() { home.visibility = if (behind || under) View.INVISIBLE else View.VISIBLE }
 
     /** Blurs what is behind search. Before Android 12 there is only the veil. */
     private fun blur(p: Float) {
@@ -420,7 +443,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         if (boot.isRunning) return
         if (app.folder != null) { drawer.open(app, tile as TileView, home.columns, home.gap, home.margin); return }
         if (app.component.packageName == packageName) {
-            if (app.component.className == MementoActivity::class.java.name) memento(tile) else settings()
+            if (app.component.className == MementoActivity::class.java.name) memento(tile) else settings(tile)
             return
         }
         if (search.isOpen) { search.keyboard(false); finder.used(app.key) }
@@ -444,11 +467,15 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     /** Grows out of the frame [from] was drawn in, without any animation of the system. */
     private fun memento(from: View) {
-        val at = IntArray(2).also(from::getLocationInWindow)
-        val side = if (from is TileView) from.size else 0
-        val inset = if (side > 0) (from.width - side) / 2 else 0
-        val bounds = Rect(at[0] + inset, at[1], at[0] + from.width - inset, at[1] + if (side > 0) side else from.height)
-        startActivity(Intent(this, MementoActivity::class.java).apply { sourceBounds = bounds }, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+        startActivity(Intent(this, MementoActivity::class.java).apply { sourceBounds = frame(from) }, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+    }
+
+    /** Where the frame of [v] is on the screen, without its name. */
+    private fun frame(v: View): Rect {
+        val at = IntArray(2).also(v::getLocationInWindow)
+        val side = if (v is TileView) v.size else 0
+        val inset = if (side > 0) (v.width - side) / 2 else 0
+        return Rect(at[0] + inset, at[1], at[0] + v.width - inset, at[1] + if (side > 0) side else v.height)
     }
 
     private fun audible() = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL
@@ -605,57 +632,130 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         sheet.show(task.title, rows)
     }
 
-    override fun menu(app: App) {
+    override fun menuAway() = bubble.close()
+
+    override fun menu(app: App, tile: TileView) {
+        val at = RectF(frame(tile))
+        val name = if (tile.docked) 0f else TileView.labelHeight(this)
         if (app.folder != null) {
-            sheet.show(app.label, listOf(Sheet.Row(getString(R.string.drawer_empty)) {
-                // Its apps take its place, in order
-                val b = boxes().firstOrNull { it.key == app.key } ?: return@Row
-                fun List<String>?.swap() = this?.flatMap { if (it == b.key) b.keys else listOf(it) }
-                if (b.key in prefs.dock.orEmpty() && prefs.dock.orEmpty().size - 1 + b.keys.size > home.columns) {
-                    prefs.dock = prefs.dock.orEmpty() - b.key
-                    prefs.placed = prefs.placed.orEmpty() + b.keys
-                } else { prefs.placed = prefs.placed.swap(); prefs.dock = prefs.dock.swap() }
-                save(boxes().filter { it.key != b.key })
-                show()
-            }))
+            bubble.show(at, name, app.label, emptyList(), listOf(Bubble.Item(getString(R.string.drawer_empty), glyph = Glyph.GRID) { empty(app) }))
             return
         }
         val placed = isPlaced(app)
-        val rows = mutableListOf(
-            Sheet.Row(getString(if (placed) R.string.menu_remove else R.string.menu_add)) { place(app, !placed) },
-            Sheet.Row(getString(R.string.menu_info)) {
-                getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null)
-            },
-        )
-        if (!app.system) rows += Sheet.Row(getString(R.string.menu_uninstall)) {
+        val launcher = getSystemService(LauncherApps::class.java)
+        val actions = mutableListOf(Bubble.Item(getString(if (placed) R.string.menu_remove else R.string.menu_add), glyph = if (placed) Glyph.MISSED else Glyph.HOME) { place(app, !placed) })
+        if (!app.system) actions += Bubble.Item(getString(R.string.menu_uninstall), glyph = Glyph.TRASH) {
             start(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.component.packageName)).putExtra(Intent.EXTRA_USER, app.user))
         }
-        sheet.show(app.label, rows)
+        bubble.show(at, name, app.label, shortcuts(app, launcher), actions) { launcher.startAppDetailsActivity(app.component, app.user, null, null) }
     }
 
-    override fun settings() {
-        fun toggle(label: Int, on: Int, off: Int, get: () -> Boolean, set: (Boolean) -> Unit) =
-            Sheet.Row(getString(label), { getString(if (get()) on else off) }) { set(!get()) }
+    /** What the app itself offers. Android only tells the default launcher. */
+    private fun shortcuts(app: App, launcher: LauncherApps): List<Bubble.Item> = try {
+        if (!launcher.hasShortcutHostPermission()) emptyList() else launcher.getShortcuts(
+            LauncherApps.ShortcutQuery().setPackage(app.component.packageName).setActivity(app.component)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST),
+            app.user,
+        ).orEmpty().filter { it.isEnabled }.sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank })).take(4).map { s ->
+            val icon = launcher.getShortcutIconDrawable(s, android.util.DisplayMetrics.DENSITY_XXHIGH)?.mutate()
+            if (!prefs.color) icon?.colorFilter = Bubble.GREY
+            Bubble.Item((s.shortLabel ?: s.longLabel ?: s.id).toString(), icon) {
+                try { launcher.startShortcut(s, null, null) } catch (e: RuntimeException) { Toast.makeText(this, R.string.cant_open, Toast.LENGTH_SHORT).show() }
+            }
+        }
+    } catch (e: RuntimeException) { android.util.Log.w("RawOs", "shortcuts", e); emptyList() }
 
-        val rows = mutableListOf<Sheet.Row>()
-        if (!isDefault()) rows += Sheet.Row(getString(R.string.set_default), { getString(R.string.choose) }, closes = true) { askDefault() }
-        rows += Sheet.Row(getString(R.string.set_apps), { getString(R.string.choose) }, closes = true) { search.pick(::isPlaced) }
-        val asked = finder.sources().filterNot { it.linked }
-        val open = asked.count(finder::has)
-        rows += Sheet.Row(getString(R.string.src_ok), { "$open/${asked.size}" }, closes = true) {
-            if (open == asked.size) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) else allow(null)
+    /** The apps of a drawer take its place, in order. */
+    private fun empty(drawer: App) {
+        val b = boxes().firstOrNull { it.key == drawer.key } ?: return
+        fun List<String>?.swap() = this?.flatMap { if (it == b.key) b.keys else listOf(it) }
+        if (b.key in prefs.dock.orEmpty() && prefs.dock.orEmpty().size - 1 + b.keys.size > home.columns) {
+            prefs.dock = prefs.dock.orEmpty() - b.key
+            prefs.placed = prefs.placed.orEmpty() + b.keys
+        } else { prefs.placed = prefs.placed.swap(); prefs.dock = prefs.dock.swap() }
+        save(boxes().filter { it.key != b.key })
+        show()
+    }
+
+    override fun settings() = settings(null)
+
+    /** Opens the settings out of the frame of [from]. */
+    private fun settings(from: View?) {
+        if (console.isOpen) return
+        console.setPages(pages())
+        console.open(from?.let { RectF(frame(it)) })
+    }
+
+    private fun pages(): List<Console.Page> {
+        fun page(name: Int, glyph: Glyph, vararg lines: View?) = Console.Page(getString(name), glyph, lines.filterNotNull())
+        fun toggle(glyph: Glyph, label: Int, under: Int, get: () -> Boolean, set: (Boolean) -> Unit) =
+            Line(this, glyph, getString(label), { getString(under) }, get) { it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); set(!get()) }
+
+        // How it looks, next to what it gives
+        val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun choice(label: Int, first: Int, second: Int, get: () -> Boolean, set: (Boolean) -> Unit) = choices.addView(
+            Choice(this, getString(label), getString(first), getString(second), get) { on, v -> console.wave(v) { set(on) } },
+            LinearLayout.LayoutParams(-1, -2).apply { if (choices.childCount > 0) topMargin = dp(40) },
+        )
+        choice(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin(); if (prefs.color) apps.load(tile, true, it) }
+        choice(R.string.set_icons, R.string.mono, R.string.color, { !prefs.color }) { prefs.color = !it; apps.load(tile, !it, prefs.dark) }
+        choice(R.string.set_background, R.string.raw, R.string.wallpaper, { !prefs.wallpaper }) { prefs.wallpaper = !it; applySkin() }
+        val look = LinearLayout(this).apply {
+            addView(Preview(this@MainActivity, home), LinearLayout.LayoutParams(dp(152), dp(272)))
+            addView(choices, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
         }
-        for (s in finder.sources().filter { it.linked }) {
-            rows += Sheet.Row(getString(s.label), { getString(if (finder.has(s)) R.string.connected else R.string.connect) }, closes = false) { allow(s) }
+        val palette = Palette(this, prefs.accent) { recolor(it) { console.repaint() } }
+
+        val sources = finder.sources().filterNot { it.linked }.map { s ->
+            val glyph = when (s) { Finder.Source.CONTACTS -> Glyph.PERSON; Finder.Source.CALLS -> Glyph.PHONE; Finder.Source.AGENDA -> Glyph.CALENDAR; else -> Glyph.FOLDER }
+            // Android alone can take a permission back
+            Line(this, glyph, getString(s.label), { getString(if (finder.has(s)) R.string.cs_searched else R.string.cs_ignored) }, { finder.has(s) }) {
+                if (finder.has(s)) visit(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) else allow(s)
+            }
         }
-        rows += toggle(R.string.set_theme, R.string.dark, R.string.light, { prefs.dark }) { prefs.dark = it; applySkin(); if (prefs.color) apps.load(tile, true, it) }
-        rows += Sheet.Row(getString(R.string.set_accent), { Shades.name(this, prefs.accent).uppercase() }, closes = false, tone = { Skin.accent }) { palette() }
-        rows += toggle(R.string.set_icons, R.string.color, R.string.mono, { prefs.color }) { prefs.color = it; apps.load(tile, it, prefs.dark) }
-        rows += toggle(R.string.set_background, R.string.wallpaper, R.string.raw, { prefs.wallpaper }) { prefs.wallpaper = it; applySkin() }
-        rows += toggle(R.string.set_boot, R.string.on, R.string.off, { prefs.boot }) { prefs.boot = it }
-        rows += toggle(R.string.set_sound, R.string.on, R.string.off, { prefs.sound }) { prefs.sound = it; if (it) chime.play() }
-        if (gyro != null) rows += toggle(R.string.set_tilt, R.string.on, R.string.off, { prefs.tilt }) { prefs.tilt = it; listen() }
-        sheet.show(getString(R.string.app_name), rows)
+        fun account(s: Finder.Source, glyph: Glyph, more: Int, with: () -> String) = Line(
+            this, glyph, getString(s.label), { if (finder.has(s)) with() else getString(more) }, word = { if (finder.has(s)) null else getString(R.string.connect) },
+        ) { allow(s) }
+
+        return listOf(
+            page(R.string.cs_style, Glyph.DROP, look, palette),
+            page(
+                R.string.cs_home, Glyph.HOME,
+                Line(this, Glyph.HOME, getString(R.string.set_default), { getString(if (isDefault()) R.string.cs_is_default else R.string.cs_not_default) }, word = { if (isDefault()) null else getString(R.string.choose) }) { askDefault() },
+                Line(this, Glyph.GRID, getString(R.string.set_apps), { getString(R.string.cs_apps, (prefs.placed.orEmpty() + prefs.dock.orEmpty()).count { it != "|" }) }) { console.close(); search.pick(::isPlaced) },
+                toggle(Glyph.BOLT, R.string.set_boot, R.string.cs_boot, { prefs.boot }) { prefs.boot = it },
+                toggle(Glyph.SOUND, R.string.set_sound, R.string.cs_sound, { prefs.sound }) { prefs.sound = it; if (it) chime.play() },
+                if (gyro == null) null else toggle(Glyph.TILT, R.string.set_tilt, R.string.cs_tilt, { prefs.tilt }) { prefs.tilt = it; listen() },
+            ),
+            page(
+                R.string.cs_links, Glyph.LINK,
+                account(Finder.Source.SPOTIFY, Glyph.MUSIC, R.string.cs_spotify) { getString(R.string.cs_linked) },
+                account(Finder.Source.INSTAGRAM, Glyph.IMAGE, R.string.cs_instagram) { getString(R.string.cs_followed, instagram.people.size) },
+                *sources.toTypedArray(),
+            ),
+            page(
+                R.string.cs_tools, Glyph.GEAR,
+                Line(this, Glyph.FLAME, "TASK", {
+                    val now = LocalDateTime.now()
+                    tasks.torches.all.let { all -> if (all.isEmpty()) getString(R.string.cs_no_torch) else getString(R.string.cs_torches, all.count { it.fire(now).alive }, all.size) }
+                }) { console.close(); tasks.open() },
+                toggle(Glyph.BELL, R.string.cs_remind, R.string.cs_remind_note, { prefs.remind && warnings() }, ::remind),
+                Line(this, Glyph.GLASS, getString(R.string.memento), { getString(prefs.birth?.let { R.string.cs_born } ?: R.string.cs_unborn, prefs.birth?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)).orEmpty()) }) { memento(it) },
+                Line(this, Glyph.GEAR, getString(R.string.cs_system), { getString(R.string.cs_system_note) }) { start(Intent(Settings.ACTION_SETTINGS)) },
+            ),
+        )
+    }
+
+    private fun warnings() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    /** Warnings need the leave of Android too. */
+    private fun remind(on: Boolean) {
+        prefs.remind = on
+        if (on && !warnings()) {
+            if (Build.VERSION.SDK_INT >= 33 && !prefs.warned) { prefs.warned = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3) }
+            else start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        TaskAlarm.check(this)
     }
 
     private fun isDefault() = packageManager.resolveActivity(
@@ -684,7 +784,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     override fun onSensorChanged(e: SensorEvent) {
         val dir = flick.feed(e.values[1], e.timestamp)
-        if (dir != 0 && !search.isOpen && !drawer.isOpen && !sheet.isOpen && !boot.isRunning && focused) { if (!tasks.isOpen) home.turn(dir) else if (dir > 0 && !tasks.form.isOpen) tasks.close() }
+        if (dir != 0 && !search.isOpen && !drawer.isOpen && !sheet.isOpen && !bubble.isOpen && !boot.isRunning && focused) { if (console.isOpen) console.go(console.index + dir) else if (!tasks.isOpen) home.turn(dir) else if (dir > 0 && !tasks.form.isOpen) tasks.close() }
     }
 
     /** False while the notification shade or a dialog is on top. */

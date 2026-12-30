@@ -49,7 +49,9 @@ class Box(val key: String, var name: String, val keys: MutableList<String>) {
  */
 class Drawer(c: Context) : FrameLayout(c) {
     var onOpen: (App, View) -> Unit = { _, _ -> }
-    var onMenu: (App) -> Unit = {}
+    var onMenu: (App, TileView) -> Unit = { _, _ -> }
+    /** The finger moved after a long press. */
+    var onCarry: () -> Unit = {}
     /** The app left the drawer and is under the finger, at this place. */
     var onTake: (App, App, Float, Float) -> Unit = { _, _, _, _ -> }
     var onHaul: (Float, Float) -> Unit = { _, _ -> }
@@ -314,16 +316,16 @@ class Drawer(c: Context) : FrameLayout(c) {
         grabX = lastX - v.translationX; grabY = lastY - v.translationY
         v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         v.bringToFront()
+        v.app?.let { onMenu(it, v) }
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         lastX = e.x; lastY = e.y
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; held = null; dragging = false; hauling = false }
-            MotionEvent.ACTION_MOVE -> if (held != null && max(abs(e.x - downX), abs(e.y - downY)) > slop) { dragging = true; return true }
+            MotionEvent.ACTION_MOVE -> if (held != null && max(abs(e.x - downX), abs(e.y - downY)) > slop) { dragging = true; onCarry(); return true }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> held?.let { v ->
                 v.lifted = false; held = null
-                if (e.actionMasked == MotionEvent.ACTION_UP) v.app?.let(onMenu)
                 return true
             }
         }

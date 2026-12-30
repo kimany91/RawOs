@@ -28,7 +28,10 @@ import kotlin.math.sign
 class HomeView(c: Context) : ViewGroup(c) {
     interface Listener {
         fun open(app: App, tile: View)
-        fun menu(app: App)
+        /** Long press, with the finger still down. */
+        fun menu(app: App, tile: TileView)
+        /** The finger moved: it was to carry the tile. */
+        fun menuAway()
         fun settings()
         fun arranged(pages: List<List<App>>, dock: List<App>)
         fun sized(tile: Int, gap: Int)
@@ -468,10 +471,9 @@ class HomeView(c: Context) : ViewGroup(c) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> begin(e)
             MotionEvent.ACTION_MOVE -> { decide(e); return mode != Mode.NONE }
-            MotionEvent.ACTION_UP -> held?.let { tile ->
-                // Long press without moving: show the menu
+            MotionEvent.ACTION_UP -> if (held != null) {
+                // Long press without moving: the menu stays
                 endDrag()
-                tile.app?.let { listener?.menu(it) }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> endDrag()
@@ -499,7 +501,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         val dx = e.x - downX
         val dy = e.y - downY
         if (held != null) {
-            if (abs(dx) > slop || abs(dy) > slop) { mode = Mode.DRAG; held!!.bringToFront() }
+            if (abs(dx) > slop || abs(dy) > slop) { mode = Mode.DRAG; held!!.bringToFront(); listener?.menuAway() }
             return
         }
         if (abs(dx) > slop && abs(dx) > abs(dy)) {
@@ -559,6 +561,7 @@ class HomeView(c: Context) : ViewGroup(c) {
         grabX = lastX - t.translationX
         grabY = lastY - t.translationY
         t.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        t.app?.let { listener?.menu(it, t) }
     }
 
     private fun edge() = when {

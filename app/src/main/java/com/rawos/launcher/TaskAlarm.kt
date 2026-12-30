@@ -28,12 +28,13 @@ class TaskAlarm : BroadcastReceiver() {
         /** Sends the warnings that are due, takes back those that are not, and plans the next. */
         fun check(c: Context, now: LocalDateTime = LocalDateTime.now()) {
             val torches = Torches(c)
+            val wanted = Prefs(c).remind
             val manager = c.getSystemService(NotificationManager::class.java)
             val today = now.toLocalDate()
             val round = HOURS.count { now.hour >= it }
             for (t in torches.all) {
                 val fire = t.fire(now)
-                if (!fire.alive || fire.deadline != today || !fire.canSwear) { manager.cancel(t.id); continue }
+                if (!wanted || !fire.alive || fire.deadline != today || !fire.canSwear) { manager.cancel(t.id); continue }
                 if (round == 0 || torches.warned(t.id) >= "$today/$round") continue
                 torches.warned(t.id, "$today/$round")
                 warn(c, manager, t, fire, max(1, Math.round((1440 - now.hour * 60 - now.minute) / 60f)))
@@ -41,7 +42,7 @@ class TaskAlarm : BroadcastReceiver() {
 
             val alarm = c.getSystemService(AlarmManager::class.java)
             val wake = PendingIntent.getBroadcast(c, 0, Intent(c, TaskAlarm::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val next = next(torches.all, now)
+            val next = if (wanted) next(torches.all, now) else null
             if (next == null) alarm.cancel(wake)
             else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), wake)
         }

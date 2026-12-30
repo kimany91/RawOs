@@ -21,9 +21,7 @@ class AccentTest : OnPhone() {
 
     private fun palette(): Palette {
         activity.settings(); settle()
-        sheet.findViewsOfType<TextView>().first { it.text.toString() == "Couleur" }.let { (it.parent as View).performClick() }
-        settle()
-        return sheet.findViewsOfType<Palette>().single()
+        return console.findViewsOfType<Palette>().single()
     }
 
     private fun pixels(v: View) = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).run { v.draw(Canvas(this)); IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) } }
@@ -69,14 +67,14 @@ class AccentTest : OnPhone() {
         p.shades[0].performClick(); run(96); shot("ac_pick"); settle(); shot("ac_sage")
         val sage = 0xFF9CAF88.toInt()
         assertEquals(sage, Prefs(activity).accent); assertEquals(sage, Skin.accent)
-        assertTrue(sheet.isOpen)
+        assertTrue(console.isOpen)
         assertTrue(pixels(home).count { near(it, sage) } > 50)
         assertEquals("no red left", 0, reddish(home))
         @Suppress("DEPRECATION") activity.onBackPressed(); settle()
-        assertFalse(sheet.isOpen)
+        assertFalse(console.isOpen)
         activity.settings(); settle(); shot("ac_settings")
-        assertTrue(sheet.findViewsOfType<TextView>().any { it.text.toString() == "SAUGE" })
-        sheet.close(); settle()
+        assertTrue(console.findViewsOfType<TextView>().any { it.text.toString() == "VERT / SAUGE" })
+        console.close(); settle()
 
         activity.openSearch(); settle()
         search.findViewsOfType<EditText>().first().setText("me"); settle(); shot("ac_search")

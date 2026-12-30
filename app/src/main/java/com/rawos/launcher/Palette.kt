@@ -40,7 +40,7 @@ class Palette(c: Context, private var chosen: Int, private val onPick: (Int) -> 
     private val families = c.resources.getStringArray(R.array.families)
     private val names = c.resources.getStringArray(R.array.shades)
     private var family = (Shades.all.indexOf(chosen) / Shades.EACH).coerceAtLeast(0)
-    private val label = TextView(c).apply { typeface = Skin.monoBold; textSize = 12f; setPadding(c.dp(20), 0, c.dp(20), c.dp(16)) }
+    private val label = TextView(c).apply { typeface = Skin.monoBold; textSize = 12f; setPadding(c.dp(19), c.dp(17), c.dp(19), c.dp(14)) }
     val shades = List(Shades.EACH) { i -> Swatch(c, 48f, true).apply { setOnClickListener { pick(family * Shades.EACH + i, this) } } }
     val strip = List(families.size) { i -> Swatch(c, 24f, false).apply { contentDescription = families[i]; setOnClickListener { browse(i) } } }
 
@@ -60,17 +60,25 @@ class Palette(c: Context, private var chosen: Int, private val onPick: (Int) -> 
         }
     }
     private var sliding: ValueAnimator? = null
+    private val plate = Plate(c)
+    private val area = android.graphics.RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        area.set(0f, 0f, width.toFloat(), height.toFloat())
+        plate.draw(canvas, area, Skin.tile, false)
+        plate.outline(canvas, false)
+    }
 
     init {
         orientation = VERTICAL
+        setWillNotDraw(false)
         addView(label)
         for (row in shades.chunked(4)) addView(LinearLayout(c).apply {
             clipChildren = false
-            setPadding(c.dp(12), 0, c.dp(12), 0)
             for (s in row) addView(s, LayoutParams(0, c.dp(82), 1f))
         })
         strip.forEachIndexed { i, s -> s.fill = Shades.all[i * Shades.EACH]; rail.addView(s, LayoutParams(0, c.dp(44), 1f)) }
-        rail.setPadding(c.dp(14), 0, c.dp(14), 0)
+        rail.setPadding(c.dp(15), 0, c.dp(15), 0)
         addView(rail, LayoutParams(-1, c.dp(50)).apply { bottomMargin = c.dp(14) })
         clipChildren = false
         fill()

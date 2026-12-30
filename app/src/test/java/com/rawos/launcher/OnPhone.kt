@@ -66,8 +66,10 @@ abstract class OnPhone {
     protected val search get() = root.getChildAt(1) as SearchPanel
     protected val drawer get() = root.getChildAt(2) as Drawer
     protected val tasks get() = root.getChildAt(3) as Tasks
-    protected val sheet get() = root.getChildAt(4) as Sheet
-    protected val boot get() = root.getChildAt(5) as BootView
+    protected val console get() = root.getChildAt(4) as Console
+    protected val bubble get() = root.getChildAt(5) as Bubble
+    protected val sheet get() = root.getChildAt(6) as Sheet
+    protected val boot get() = root.getChildAt(7) as BootView
 
     @Before fun setUp() {
         val c = RuntimeEnvironment.getApplication()
@@ -223,6 +225,16 @@ abstract class OnPhone {
         val out = ArrayList<View>()
         walk(this, out)
         return out.filterIsInstance<T>()
+    }
+
+    /** Something in [where] whose name starts with [name]. */
+    protected fun named(where: View, name: String) = where.findViewsOfType<View>().first { it.contentDescription?.startsWith(name) == true }
+
+    /** Opens the settings if needed, goes to a tab and touches a line. */
+    protected fun set(tab: Int, name: String) {
+        if (!console.isOpen) { activity.settings(); settle() }
+        console.go(tab); settle()
+        named(console, name).performClick(); settle()
     }
 
     protected fun walk(v: View, out: MutableList<View>) {

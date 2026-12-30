@@ -20,12 +20,10 @@
     <string name="color">COLOR</string>
     <string name="set_background">Background</string>
     <string name="raw">RAW</string>
-    <string name="wallpaper">WALLPAPER</string>
+    <string name="wallpaper">PHOTO</string>
     <string name="set_boot">Boot animation</string>
     <string name="set_sound">Boot sound</string>
-    <string name="set_tilt">Turn phone to change page</string>
-    <string name="on">ON</string>
-    <string name="off">OFF</string>
+    <string name="set_tilt">Turn to change page</string>
     <string name="cant_open">Can’t open this app</string>
     <string name="battery">BATTERY</string>
     <string name="charging">CHARGING</string>
@@ -49,7 +47,6 @@
     <string name="src_files">Files and photos</string>
     <string name="src_all">Everything</string>
     <string name="src_hint">Nothing leaves your phone</string>
-    <string name="src_ok">Search sources</string>
     <string name="allow">ALLOW</string>
     <string name="call">Call</string>
     <string name="write">Message</string>
@@ -62,7 +59,6 @@
     <string name="src_instagram">Instagram</string>
     <string name="src_spotify">Spotify</string>
     <string name="connect">CONNECT</string>
-    <string name="connected">CONNECTED</string>
     <string name="ig_followed">You follow this account</string>
     <string name="ig_follower">Follows you</string>
     <string name="ig_exact">Open this exact name</string>
@@ -164,7 +160,31 @@
     <string name="tk_warn_title">%1$s: your flame is dying</string>
     <string name="tk_warn">Only %1$d h left to feed it.</string>
     <string name="tk_warn_streak">Only %1$d h left to keep your streak of %2$d.</string>
-    <string name="set_accent">Colour</string>
+    <string name="cs_style">STYLE</string>
+    <string name="cs_home">HOME</string>
+    <string name="cs_links">ACCOUNTS</string>
+    <string name="cs_tools">TOOLS</string>
+    <string name="cs_close">Close</string>
+    <string name="cs_is_default">RawOs is your home screen</string>
+    <string name="cs_not_default">Another one is still chosen</string>
+    <string name="cs_apps">%1$d on the home screen and dock</string>
+    <string name="cs_boot">The logo grows from the middle</string>
+    <string name="cs_sound">Two notes, never on silent</string>
+    <string name="cs_tilt">With a flick of the wrist</string>
+    <string name="cs_searched">In search</string>
+    <string name="cs_ignored">Not in search</string>
+    <string name="cs_spotify">Songs, artists and playlists</string>
+    <string name="cs_instagram">Find the people you follow</string>
+    <string name="cs_linked">Connected</string>
+    <string name="cs_followed">Accounts followed: %1$d</string>
+    <string name="cs_no_torch">No torch yet</string>
+    <string name="cs_torches">Torches lit: %1$d / %2$d</string>
+    <string name="cs_remind">Flame warnings</string>
+    <string name="cs_remind_note">Before they go out</string>
+    <string name="cs_born">Since %1$s</string>
+    <string name="cs_unborn">Your life in weeks</string>
+    <string name="cs_system">Phone settings</string>
+    <string name="cs_system_note">Those of Android</string>
     <string-array name="families">
         <item>Red</item>
         <item>Orange</item>

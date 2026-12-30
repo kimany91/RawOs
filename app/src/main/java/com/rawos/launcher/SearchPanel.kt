@@ -42,7 +42,7 @@ import kotlin.math.sin
  */
 class SearchPanel(c: Context) : FrameLayout(c) {
     var onOpen: (App, View) -> Unit = { _, _ -> }
-    var onMenu: (App) -> Unit = {}
+    var onMenu: (App, TileView) -> Unit = { _, _ -> }
     var onWeb: (String) -> Unit = {}
     var onStore: (String) -> Unit = {}
     var onMusic: (String) -> Unit = {}
@@ -56,7 +56,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     val results = Results(c).apply {
         visibility = GONE
         onOpen = { a, v -> this@SearchPanel.onOpen(a, v) }
-        onMenu = { this@SearchPanel.onMenu(it) }
+        onMenu = { a, v -> this@SearchPanel.onMenu(a, v) }
         logo = { s -> this@SearchPanel.logo(s) }
     }
     /** The app whose icon stands for a source. */
@@ -650,7 +650,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
                     notifyDataSetChanged()
                 }
             }
-            v.setOnLongClickListener { onMenu(a); true }
+            v.setOnLongClickListener { onMenu(a, v); true }
             v.invalidate()
             return v
         }

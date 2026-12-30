@@ -46,6 +46,8 @@ class Bubble(c: Context) : FrameLayout(c) {
     private val frame = RectF()
     /** What is behind stays in reach: touching it closes the menu and counts. */
     private var light = false
+    /** Whether this spot is empty: a finger there closes the menu and may open the wheel at once. */
+    var free: (Float, Float) -> Boolean = { _, _ -> false }
 
     /** [at] is the frame of the icon and [under] the height of its name. */
     fun show(at: RectF, under: Float, title: String, links: List<Item>, actions: List<Item>, light: Boolean = false, info: (() -> Unit)? = null) {
@@ -102,7 +104,7 @@ class Bubble(c: Context) : FrameLayout(c) {
 
     @Suppress("ClickableViewAccessibility") // Going back does the same
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) { val through = light; close(); if (through) return false }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { val through = light || free(e.x, e.y); close(); if (through) return false }
         return true
     }
 

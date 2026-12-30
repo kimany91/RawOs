@@ -117,6 +117,39 @@ class RawWheelTest : OnPhone() {
         down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, nx, ny - 40, down); run(700); assertFalse(wheel.isOpen); assertTrue(bubble.isOpen); touch(MotionEvent.ACTION_UP, nx, ny - 40, down); settle()
     }
 
+    @Test fun `however it was closed, it opens again`() {
+        Prefs(activity).slots = (10..17).map(::key); Prefs(activity).guess = false
+        val t = tiles().first { it.isShown && !it.docked }
+        val p = IntArray(2).also(t::getLocationInWindow); val name = (p[0] + t.width / 2) / dp to (p[1] + t.size) / dp + 12
+        val wrong = ArrayList<String>()
+        var away = false
+        fun hold(at: Pair<Float, Float>, end: String): Boolean {
+            val down = SystemClock.uptimeMillis(); val (a, b) = at
+            touch(MotionEvent.ACTION_DOWN, a, b, down); run(400); val open = wheel.isOpen
+            when (end) {
+                "still" -> touch(MotionEvent.ACTION_UP, a, b, down)
+                "back" -> { for (d in listOf(20, 50, 20, 0)) { run(30); touch(MotionEvent.ACTION_MOVE, a + d, b, down) }; touch(MotionEvent.ACTION_UP, a, b, down) }
+                "taken" -> touch(MotionEvent.ACTION_CANCEL, a, b, down)
+                "app" -> { for (d in listOf(20, 50)) { run(30); touch(MotionEvent.ACTION_MOVE, a + d, b, down) }; touch(MotionEvent.ACTION_UP, a + 50, b, down); if (away) { control!!.pause().stop(); run(1500); control!!.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)).restart().start().resume() } else { control!!.pause(); run(300); control!!.resume() } }
+            }
+            return open
+        }
+        for (at in listOf(x to y, name)) for (end in listOf("still", "back", "taken", "app", "away")) for (wait in listOf(16L, 60L, 150L, 500L, 3000L)) {
+            away = end == "away"; hold(at, if (away) "app" else end); run(wait)
+            if (!hold(at, "back")) wrong += "$end +$wait at ${if (at == name) "name" else "empty"} bubble=${bubble.isOpen} editing=${home.editing}"
+            settle(); bubble.close(); settle(); run(3000)
+        }
+        assertEquals("", wrong.joinToString("\n"))
+        // With the menu there, a mere touch only closes it, on a name as on an icon
+        for (d in listOf(0f, -40f)) {
+            hold(x to y, "still"); settle(); assertTrue(bubble.isOpen); started.clear()
+            val down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, name.first, name.second + d, down); run(60); touch(MotionEvent.ACTION_UP, name.first, name.second + d, down); settle()
+            assertFalse(bubble.isOpen); assertFalse(wheel.isOpen); assertTrue(started.isEmpty())
+        }
+        // And the next one opens it as usual
+        val down = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN, name.first, name.second, down); run(60); touch(MotionEvent.ACTION_UP, name.first, name.second, down); run(300); assertEquals(1, started.size)
+    }
+
     @Test fun `off, the menu comes as before and swipes are not disturbed`() {
         Prefs(activity).wheel = false; launch()
         pull(0f, 0f, hold = 600, mid = { assertFalse(wheel.isOpen); assertTrue(bubble.isOpen) }); settle()

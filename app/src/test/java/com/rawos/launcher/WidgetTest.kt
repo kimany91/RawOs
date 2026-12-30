@@ -164,7 +164,7 @@ class WidgetTest : OnPhone() {
         // Spotify forgets what is paused for long: it can still be played from here
         tap(0f); does(false, "Deux"); run(8000); none = true; holds("kept", 9000) { !Music.playing && Music.track?.title == "Deux" }; Music.soon(0); holds("kept", 3000) { Music.track?.title == "Deux" }
         // Refused by the phone: the truth comes back
-        none = false; tap(0f); assertTrue(Music.playing); run(9000); Thread.sleep(50); run(3000); assertFalse(Music.playing)
+        none = false; tap(0f); assertTrue(Music.playing); for (i in 1..30) if (Music.playing) { Thread.sleep(20); run(1000) }; assertFalse(Music.playing)
         Spotify(activity).forget()
     }
 

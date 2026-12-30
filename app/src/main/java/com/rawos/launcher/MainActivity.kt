@@ -155,6 +155,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             }
         }
         bubble = Bubble(this)
+        bubble.free = { x, y -> prefs.wheel && !search.isOpen && !drawer.isOpen && home.free(x, y) }
         sheet = Sheet(this)
         boot = BootView(this)
         shop = Shop(this, desk) { kind -> add(kind) }
@@ -231,6 +232,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         super.onResume()
         if (allowing) { allowing = false; search.sourcesChanged() }
         boot.hide()
+        // Back before the app had even covered the screen
+        if (!wheel.isOpen) wheel.hide()
         home.widgets.forEach { it.wake(); it.invalidate() }
         clock.post(tick)
         listen()
@@ -261,7 +264,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         sheet.close()
         bubble.close()
         ask.close()
-        wheel.close()
+        // Held by a finger, it closes with it: this can come late, after the finger
+        if (wheel.editing) wheel.close()
         if (shop.isOpen) { shop.close(); return }
         if (home.editing != null) { home.edit(null); return }
         if (console.isOpen) console.close() else if (search.isOpen) search.close() else if (tasks.isOpen) tasks.close() else if (drawer.isOpen) drawer.close() else home.toFirstPage()

@@ -553,7 +553,7 @@ class HomeView(c: Context) : ViewGroup(c) {
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         track(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { val busy = editing != null; begin(e); if (busy) return true }
+            MotionEvent.ACTION_DOWN -> { val busy = editing != null || quiet; quiet = false; begin(e); if (busy) return true }
             MotionEvent.ACTION_MOVE -> { decide(e); return mode != Mode.NONE }
             MotionEvent.ACTION_UP -> if (mode == Mode.WHEEL) {
                 mode = Mode.NONE; listener?.steer(e.x, e.y); listener?.drop(true)
@@ -569,6 +569,16 @@ class HomeView(c: Context) : ViewGroup(c) {
         }
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) removeCallbacks(holdEmpty)
         return false
+    }
+
+    /** The next touch closes a menu: it may hold, but opens nothing. */
+    private var quiet = false
+
+    /** Whether no icon nor widget is there. The finger that asks has a menu to close. */
+    fun free(x: Float, y: Float): Boolean {
+        val on = (0 until childCount).map(::getChildAt).firstOrNull { it.isShown && x >= it.x && x < it.x + it.width && y >= it.y && y < it.y + it.height && (it !is TileView || abs(x - it.x - it.width / 2f) <= size / 2f + context.dp(2f)) }
+        quiet = editing == null && (on == null || on is TileView && !on.docked && y > on.y + size + context.dp(3f))
+        return quiet
     }
 
     private fun begin(e: MotionEvent) {

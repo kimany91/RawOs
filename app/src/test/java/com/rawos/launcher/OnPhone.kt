@@ -102,7 +102,7 @@ abstract class OnPhone {
         launch()
     }
 
-    private var control: org.robolectric.android.controller.ActivityController<MainActivity>? = null
+    protected var control: org.robolectric.android.controller.ActivityController<MainActivity>? = null
 
     protected fun launch() {
         close()

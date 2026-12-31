@@ -3,6 +3,7 @@ package com.rawos.launcher
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -71,9 +72,9 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
     var onRemoved: (String, UserHandle) -> Unit = { _, _ -> }
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(p: String, u: UserHandle) { onRemoved(p, u); load(size, color) }
-        override fun onPackageAdded(p: String, u: UserHandle) = load(size, color)
-        override fun onPackageChanged(p: String, u: UserHandle) = load(size, color)
+        override fun onPackageRemoved(p: String, u: UserHandle) { changed += p; onRemoved(p, u); load(size, color) }
+        override fun onPackageAdded(p: String, u: UserHandle) { changed += p; load(size, color) }
+        override fun onPackageChanged(p: String, u: UserHandle) { changed += p; load(size, color) }
         override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(size, color)
         override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(size, color)
     }
@@ -113,6 +114,18 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
         val gen = ++generation
         worker.execute {
             plain.clear()
+            // Right after a start: what was there last time, at once, while the real list is being read
+            val setting = Triple(size, color, dark)
+            var shown = emptyList<App>()
+            if (known.isEmpty() || setting != knownFor) {
+                known.clear(); knownFor = setting
+                val kept = shelf.read(size, color, dark, users::getUserForSerialNumber)
+                for (k in kept) { k.app.icon = k.icon; known[k.app.key] = k }
+                shown = kept.map { it.app }
+                if (shown.isNotEmpty()) main.post { if (gen == generation) onChange(shown) }
+            }
+            for (p in changed.toList()) { known.values.removeAll { it.app.component.packageName == p }; changed.remove(p) }
+
             val infos = users.userProfiles.flatMap { u ->
                 runCatching { launcher.getActivityList(null, u) }.getOrDefault(emptyList())
             }
@@ -123,19 +136,41 @@ class Apps(private val c: Context, private val onChange: (List<App>) -> Unit, pr
                     it.componentName, it.user, it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0, it.applicationInfo.category,
                 ) to it
             }.sortedWith { a, b -> collator.compare(a.first.label, b.first.label) }
-            main.post { if (gen == generation) onChange(apps.map { it.first }) }
+            // An update moves the app to another place
+            fun ready(app: App, info: LauncherActivityInfo) = known[app.key]?.takeIf { it.stamp.isNotEmpty() && it.stamp == info.applicationInfo.sourceDir }?.icon
+            for ((app, info) in apps) app.icon = ready(app, info)
+            // Nothing new: those on screen stay
+            val same = shown.size == apps.size && shown.indices.all { shown[it].key == apps[it].first.key && shown[it].label == apps[it].first.label }
+            val live = if (same) shown else apps.map { it.first }
+            if (!same) main.post { if (gen == generation) onChange(live) }
             // What you see first gets its icon first
             val rank = first().withIndex().associate { it.value to it.index }
-            for ((app, info) in apps.sortedBy { rank[it.first.key] ?: Int.MAX_VALUE }) {
+            var fresh = !same
+            for (n in apps.indices.sortedBy { rank[apps[it].first.key] ?: Int.MAX_VALUE }) {
                 if (gen != generation) return@execute
+                val app = live[n]; val info = apps[n].second
+                val own = app.component.packageName == c.packageName
+                if (!own && apps[n].first.icon != null) continue
                 val icon = runCatching {
-                    if (!color && app.component.packageName == c.packageName) Icons.symbol(c.getDrawable(when (app.component.className) { MementoActivity::class.java.name -> R.drawable.ic_memento_mono; SkyActivity::class.java.name -> R.drawable.ic_sky_mono; else -> R.drawable.ic_mono })!!, Color.WHITE, size, false)
+                    if (!color && own) Icons.symbol(c.getDrawable(when (app.component.className) { MementoActivity::class.java.name -> R.drawable.ic_memento_mono; SkyActivity::class.java.name -> R.drawable.ic_sky_mono; else -> R.drawable.ic_mono })!!, Color.WHITE, size, false)
                     else Symbol.of(app.component)?.let { Icons.symbol(c.getDrawable(it.drawable)!!, it.color, size, color, dark) }
                         ?: Icons.render(info.getIcon(DisplayMetrics.DENSITY_XXXHIGH), size, color, dark)
-                            .let { if (app.component.packageName == c.packageName) own(app, it) else it }
+                            .let { if (own) own(app, it) else it }
                 }.getOrNull() ?: continue
+                known[app.key] = Shelf.Kept(app, info.applicationInfo.sourceDir.orEmpty(), icon)
+                if (!own) fresh = true
                 main.post { app.icon = icon; if (gen == generation) onIcon(app) }
             }
+            val here = live.mapTo(HashSet()) { it.key }
+            if (known.keys.retainAll(here)) fresh = true
+            if (fresh && gen == generation) shelf.write(live.mapNotNull { a -> known[a.key]?.let { Shelf.Kept(a, it.stamp, it.icon) } }, size, color, dark, ::serial)
         }
     }
+
+    // Only touched on the worker
+    private val shelf = Shelf(c)
+    private val known = HashMap<String, Shelf.Kept>()
+    private var knownFor: Any? = null
+    /** Packages that may have another icon now. */
+    private val changed = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 }

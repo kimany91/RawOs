@@ -41,6 +41,7 @@ import kotlin.math.sin
  * to leave the screen to the results.
  */
 class SearchPanel(c: Context) : FrameLayout(c) {
+    // Hidden it keeps its place and its apps, ready to come: see INVISIBLE below
     var onOpen: (App, View) -> Unit = { _, _ -> }
     var onMenu: (App, TileView) -> Unit = { _, _ -> }
     var onWeb: (String) -> Unit = {}
@@ -108,7 +109,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     private var motion: ValueAnimator? = null
 
     init {
-        visibility = GONE
+        visibility = INVISIBLE
         isClickable = true
         setWillNotDraw(false)
         val m = c.dp(26)
@@ -290,12 +291,22 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     /** How far open: everything on screen follows from this one number. */
     private var progress = 0f
 
+    private val prepare = Runnable { finder.prepare() }
+
+    /** Goes once through everything while nobody looks, so that the first time is not the slowest. */
+    fun warm() {
+        if (visibility == VISIBLE || width == 0 || shown.isEmpty()) return
+        val paper = android.graphics.Picture()
+        for (p in listOf(0.2f, 0.6f, 1f)) { move(p, false); draw(paper.beginRecording(width, height)); paper.endRecording() }
+        move(0f, false)
+    }
+
     private fun appear() {
         if (visibility == VISIBLE) return
-        input.text.clear()
         visibility = VISIBLE
         settle()
-        finder.prepare()
+        // The finger first: reading the contacts and the files can wait until the apps are there
+        removeCallbacks(prepare); postDelayed(prepare, 500)
         move(0f)
     }
 
@@ -334,7 +345,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         motion?.cancel()
         follow()
         // The same speed whether the finger did most of the way or none
-        motion = animate(progress, 1f, 320 + (220 * (1 - progress)).toLong(), ::move)
+        motion = animate(progress, 1f, 130 + (140 * (1 - progress)).toLong(), ::move)
     }
 
     fun close(animated: Boolean = true) {
@@ -346,9 +357,14 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         input.clearFocus()
         fun done() {
             move(0f)
-            visibility = GONE
+            visibility = INVISIBLE
+            removeCallbacks(prepare)
+            // Everything is put back now, not when it opens again
+            val was = picked != null
+            if (was) { picked = null; taken = null; head.visibility = GONE; makeRoom() }
+            if (query().isNotEmpty() || input.length() > 0) input.text.clear() else if (was) refresh()
+            else if (grid.firstVisiblePosition > 0 || (grid.getChildAt(0)?.top ?: 0) < grid.paddingTop) grid.setSelection(0)
             settle()
-            if (picked != null) { picked = null; taken = null; head.visibility = GONE; makeRoom(); refresh() }
         }
         if (animated) motion = animate(progress, 0f, 120 + (160 * progress).toLong(), ::move, ::done) else done()
     }
@@ -356,24 +372,26 @@ class SearchPanel(c: Context) : FrameLayout(c) {
     private fun span() = (parent as View).height.toFloat()
 
     /** First the arrow rises, then it opens into the bar while the apps come up behind it, row by row. */
-    private fun move(p: Float) {
+    private fun move(p: Float) = move(p, true)
+
+    private fun move(p: Float, tell: Boolean) {
         progress = p.coerceIn(0f, 1f)
         fun part(from: Float, to: Float) = ((progress - from) / (to - from)).coerceIn(0f, 1f)
         box.plate = part(0.22f, 0.42f)
         box.open = smooth(part(0.4f, 0.95f))
         fade.alpha = part(0.4f, 0.9f)
-        body.alpha = part(0.3f, 0.7f)
+        body.alpha = part(0.08f, 0.45f)
         head.alpha = part(0.5f, 1f)
         val rise = context.dp(150f)
         for (i in 0 until grid.childCount) {
             val row = i / max(1, grid.numColumns)
-            val k = part(0.25f + row * 0.03f, 0.72f + row * 0.03f)
+            val k = part(0.02f + row * 0.03f, 0.6f + row * 0.03f)
             grid.getChildAt(i).translationY = rise * (1 - k) * (1 - k) * (1 + row * 0.12f)
         }
         results.translationY = rise * (1 - part(0.3f, 1f))
         placeBar()
         invalidate()
-        onProgress(progress)
+        if (tell) onProgress(progress)
     }
 
     // ---- The bar and the keyboard ---------------------------------------------------------
@@ -484,6 +502,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         val imm = context.getSystemService(InputMethodManager::class.java)
         if (show) {
             if (raised == 0f && !wanted) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            removeCallbacks(prepare); if (visibility == VISIBLE) finder.prepare()
             input.requestFocus()
             imm.showSoftInput(input, 0)
         } else imm.hideSoftInputFromWindow(windowToken, 0)
@@ -643,8 +662,8 @@ class SearchPanel(c: Context) : FrameLayout(c) {
         override fun getCount() = apps.size
         override fun getItem(i: Int) = apps[i]
         override fun getItemId(i: Int) = i.toLong()
-        override fun getView(i: Int, old: View?, parent: ViewGroup): View {
-            val v = old as TileView? ?: TileView(context, tile)
+        override fun getView(i: Int, spare: View?, parent: ViewGroup): View {
+            val v = spare as TileView? ?: TileView(context, tile)
             val a = apps[i]
             v.size = tile
             if (v.app !== a) v.app = a
@@ -652,7 +671,11 @@ class SearchPanel(c: Context) : FrameLayout(c) {
             if (progress == 1f) v.translationY = 0f
             v.marked = taken == null && chosen?.invoke(a) == true
             v.alpha = if (chosen == null || taken != null || v.marked) 1f else 0.45f
-            v.layoutParams = AbsListView.LayoutParams(-1, tile + TileView.labelHeight(context).toInt())
+            // The same ones each time: the grid writes in them that the first tile was only measured so far,
+            // and without that it would never join the screen, nor show its icon when it comes
+            val high = tile + TileView.labelHeight(context).toInt()
+            val old = v.layoutParams
+            if (old == null) v.layoutParams = AbsListView.LayoutParams(-1, high) else if (old.height != high) { old.height = high; v.requestLayout() }
             v.setOnClickListener {
                 val one = taken
                 if (one != null) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); close(); one(a) } else if (picked == null) onOpen(a, v) else {
@@ -670,7 +693,7 @@ class SearchPanel(c: Context) : FrameLayout(c) {
 
     private companion object {
         /** Share of the screen the finger travels to open search fully, and at least. */
-        const val REACH = 0.55f
+        const val REACH = 0.36f
         const val ENOUGH = 0.11f
         /** Height of the bar, and space around it. */
         const val BAR = 58

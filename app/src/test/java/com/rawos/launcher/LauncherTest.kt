@@ -113,7 +113,7 @@ class LauncherTest : OnPhone() {
         find(search)!!.setText("xyz"); settle(); shot("search_none")
         @Suppress("DEPRECATION") activity.onBackPressed(); settle()
         assertFalse(search.isOpen)
-        assertEquals(View.GONE, search.visibility)
+        assertEquals(View.INVISIBLE, search.visibility)
     }
 
     /** Turns the phone around its long axis at [rate] rad/s. */

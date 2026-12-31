@@ -270,11 +270,12 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
     override fun wake() { Music.soon(0) }
     override fun tick() {
         super.tick()
-        if (sample || !spotify.hears || !Music.due(context.getSystemService(android.media.AudioManager::class.java).isMusicActive)) return
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        if (sample || !spotify.hears || !Music.due(audio.isMusicActive)) return
         val was = Music.track
         // The list of what follows only shows on the big ones, and changes with the song
         val big = spot.h > 2
-        fetch({ runCatching { spotify.now(was) to if (big) spotify.queue() else null }.getOrElse { null to null } }) { (n, q) -> Music.heard(n, q) }
+        fetch({ runCatching { spotify.now(was) to if (big) spotify.queue() else null }.getOrElse { null to null } }) { (n, q) -> Music.heard(n, q, audio.isMusicActive) }
     }
 
     /** What only Spotify itself knows, once its account is linked. */
@@ -317,7 +318,8 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean { if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) touchDown = e.x; return super.onTouchEvent(e) }
 
     override fun content(canvas: Canvas, w: Float, h: Float) {
-        val t = if (sample) Music.Track("Rue de la pluie", "Les Carrés", "Dot Matrix", 214_000, 3, 11, 2026, "", null, "", "") else Music.track
+        val t = if (sample) Music.Track("Rue de la pluie", "Les Carrés", "Dot Matrix", 214_000, 3, 11, 2026, "", null, "", "") else Music.track?.let { if (Music.other) Music.Track(str(R.string.mu_other), str(R.string.mu_other_by), "", 0, 0, 0, 0, "", null, "", "") else it }
+        val other = !sample && Music.other
         if (t == null) {
             if (!Ears.allowed(context) && !spotify.hears) invite(canvas, w, h, Glyph.MUSIC, str(R.string.w_music), str(if (Ears.here(context)) R.string.w_listen else if (spotify.connected) R.string.mu_again else R.string.mu_link)) { desk.listen() }
             else invite(canvas, w, h, Glyph.MUSIC, str(R.string.mu_none), str(R.string.mu_none_note), ::tap)
@@ -328,7 +330,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
         val at = if (sample) 84_000L else Music.position()
         val play = if (on) Glyph.PAUSE else Glyph.PLAY
         contentDescription = "${t.title}, ${t.artist}"
-        val a = about
+        val a = about.takeIf { !other }
         val year = a?.year?.takeIf { it.isNotEmpty() } ?: t.year.takeIf { it > 0 }?.toString().orEmpty()
         val number = a?.let { if (it.number > 0) "${it.number}/${it.count}" else null } ?: if (t.number > 0) "${t.number}" + (if (t.count > 0) "/${t.count}" else "") else ""
         if (h < dp(90f)) {
@@ -338,7 +340,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             val end = if (wide) w - dp(112f) else w - dp(42f)
             say(canvas, t.title, x, h / 2 - dp(6f), sp(12f), room = end - x)
             say(canvas, t.artist, x, h / 2 + dp(8f), sp(9.5f), Skin.dim, room = end - x)
-            bar(canvas, x, h - dp(17f), end - x, at, t.length)
+            if (!other) bar(canvas, x, h - dp(17f), end - x, at, t.length)
             if (wide) { button(canvas, Glyph.BACK, w - dp(94f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.back(context) }; button(canvas, Glyph.NEXT, w - dp(24f), h / 2, dp(13f), Skin.fg, reach = dp(18f)) { Music.next(context) } }
             button(canvas, play, if (wide) w - dp(59f) else w - dp(22f), h / 2, dp(13f), Skin.fg, wide) { Music.toggle(context) }
         } else if (w < dp(230f)) {
@@ -350,7 +352,7 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             dance(canvas, pad, pad + dp(14f), white, on)
             say(canvas, t.title, pad, h - dp(62f), sp(12.5f), white, room = w - 2 * pad)
             say(canvas, t.artist, pad, h - dp(48f), sp(9.5f), pale, room = w - 2 * pad)
-            bar(canvas, pad, h - dp(40f), w - 2 * pad, at, t.length)
+            if (!other) bar(canvas, pad, h - dp(40f), w - 2 * pad, at, t.length)
             button(canvas, Glyph.BACK, w * 0.24f, h - dp(18f), dp(13f), white) { Music.back(context) }; button(canvas, play, w / 2, h - dp(18f), dp(14f), white) { Music.toggle(context) }; button(canvas, Glyph.NEXT, w * 0.76f, h - dp(18f), dp(13f), white) { Music.next(context) }
         } else {
             val extra = h - dp(172f)
@@ -364,13 +366,14 @@ class MusicWidget(c: Context, s: Spot, d: Desk) : WidgetView(c, s, d) {
             val lines = listOf(
                 listOf(t.album, year).filter { it.isNotEmpty() }.joinToString(" · "),
                 listOf(if (number.isEmpty()) "" else str(R.string.mu_track, number), a?.genre ?: t.genre).filter { it.isNotEmpty() }.joinToString(" · "),
-                if (sample) str(R.string.mu_phone) else Music.output(context).let { (k, n) -> n.ifEmpty { str(k) } },
+                if (other) str(R.string.mu_other_note) else if (sample) str(R.string.mu_phone) else Music.output(context).let { (k, n) -> n.ifEmpty { str(k) } },
             ).filter { it.isNotEmpty() }
             var y = dp(61f)
             for (l in lines) { if (y > dp(12f) + side) break; say(canvas, l, x, y, sp(9.5f), Skin.dim, room = room); y += dp(14f) }
             val by = dp(10f) + side + dp(14f)
-            bar(canvas, dp(12f), by, w - dp(24f), at, t.length)
-            say(canvas, time(at), dp(12f), by + dp(17f), sp(8.5f), Skin.dim)
+            // Neither how long it is nor where it stands is known: better nothing than the time of another song
+            if (!other) bar(canvas, dp(12f), by, w - dp(24f), at, t.length)
+            if (!other) say(canvas, time(at), dp(12f), by + dp(17f), sp(8.5f), Skin.dim)
             say(canvas, if (t.length > 0) "−" + time(t.length - at) else "", w - dp(12f), by + dp(17f), sp(8.5f), Skin.dim, align = Paint.Align.RIGHT)
             val cy = by + dp(30f)
             button(canvas, Glyph.BACK, w / 2 - dp(52f), cy, dp(15f), Skin.fg) { Music.back(context) }

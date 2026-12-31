@@ -11,8 +11,8 @@ android {
         applicationId = "com.rawos.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.0.6"
+        versionCode = 16
+        versionName = "0.0.7"
     }
 
     // Sideload key, committed on purpose so every build can update the previous one.

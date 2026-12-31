@@ -128,7 +128,7 @@ abstract class OnPhone {
     protected fun fakeApp(c: Context, i: Int, name: String, pkg: String): LauncherActivityInfo {
         val info = ActivityInfo().apply {
             packageName = pkg; this.name = "$pkg.Main"; nonLocalizedLabel = name; icon = 1
-            applicationInfo = ApplicationInfo().apply { packageName = pkg; flags = 0 }
+            applicationInfo = ApplicationInfo().apply { packageName = pkg; flags = 0; sourceDir = "/data/app/$pkg/base.apk" }
         }
         return FakeInfo(c, info, icon(c, i, name)).build()
     }

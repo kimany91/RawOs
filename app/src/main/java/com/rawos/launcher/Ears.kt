@@ -120,6 +120,7 @@ object Music {
     }
 
     fun sessions(list: List<MediaController>) {
+        other = false
         all.forEach { runCatching { it.unregisterCallback(watch) } }
         all = list
         all.forEach { runCatching { it.registerCallback(watch, Handler(Looper.getMainLooper())) } }
@@ -158,6 +159,8 @@ object Music {
         val wanted = soon.removeAll { it <= now }
         val turned = sound != sounds
         sounds = sound
+        // Of another app, only this is known
+        if (other && sound != playing && now - pressed > 1500) { show(sound, 0); onChange() }
         val over = playing && (track?.length ?: 0) > 0 && position() >= track!!.length && since > 3000
         if (!(wanted || turned || over || since > if (failed) 30_000 else if (playing || sound) 15_000 else 60_000)) return false
         busy = true; last = now
@@ -174,10 +177,32 @@ object Music {
         state = PlaybackState.Builder().setState(if (on) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, at, 1f, SystemClock.elapsedRealtime()).build()
     }
 
-    /** The answer. Null when there was none: what was known stays. */
-    fun heard(n: Spotify.Now?, next: List<Next>?) {
+    /** The phone plays something and Spotify says that it is not its doing. Android does not tell whose. */
+    var other = false; private set
+    private var doubt = 0L
+
+    /** Said twice: Spotify can be late to know that it plays. */
+    private fun stranger(sound: Boolean): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (!sound) { doubt = 0; return other }
+        if (other) return true
+        // After a button it is given more time
+        if (pressed > 0 && now - pressed < 4500) { doubt = 0; soon(4600 - (now - pressed)); return false }
+        if (doubt == 0L) { doubt = now; soon(2500); return false }
+        if (now - doubt < 2000) return false
+        other = true; doubt = 0; wish = null; skipped = null
+        track = Track("", "", "", 0, 0, 0, 0, "", null, "", "")
+        queue = emptyList(); device = ""
+        show(true, 0)
+        soon(4000)
+        return true
+    }
+
+    /** The answer. Null when there was none: what was known stays. [sound] when the phone plays something. */
+    fun heard(n: Spotify.Now?, next: List<Next>?, sound: Boolean = false) {
         busy = false; failed = n == null
         if (n == null || controller != null) return
+        if (n.playing) { other = false; doubt = 0 } else if (stranger(sound)) { onChange(); return }
         // Asked before the button was touched: it cannot know
         if (pressed > 0 && last <= pressed) return
         // When it was asked counts, not when it came: it can be long on the way
@@ -232,6 +257,7 @@ object Music {
         key(c, if (on) android.view.KeyEvent.KEYCODE_MEDIA_PLAY else android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
         wish = on
         if (state != null) show(on, position())
+        if (other) wish = null
     }
     fun next(c: Context) { controller?.transportControls?.run { skipToNext(); return }; skip(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT) }
     fun back(c: Context) { controller?.transportControls?.run { skipToPrevious(); return }; skip(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
@@ -253,7 +279,7 @@ object Music {
     }
 
     /** For tests and for the shop. */
-    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); device = ""; last = 0; pressed = 0; wish = null; skipped = null; soon.clear(); busy = false; failed = false; sounds = false; onChange() }
+    internal fun pretend(t: Track?, s: PlaybackState?) { track = t; state = s; queue = emptyList(); device = ""; last = 0; pressed = 0; wish = null; skipped = null; soon.clear(); busy = false; failed = false; sounds = false; other = false; doubt = 0; onChange() }
 
     fun small(b: ByteArray, side: Int): Bitmap? = BitmapFactory.Options().run {
         inJustDecodeBounds = true; BitmapFactory.decodeByteArray(b, 0, b.size, this)

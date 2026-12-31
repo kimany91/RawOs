@@ -210,6 +210,9 @@
     <string name="w_date">Date</string>
     <string name="w_weather">Météo</string>
     <string name="w_photo">Photos</string>
+    <string name="mu_other">Autre son</string>
+    <string name="mu_other_by">Une autre app</string>
+    <string name="mu_other_note">Ouvrir Spotify</string>
     <string name="w_music">Musique</string>
     <string name="w_messages">Messages</string>
     <string name="w_agenda">Agenda</string>
@@ -292,7 +295,7 @@
     <string name="ig_write_hint">Ton message</string>
     <string name="ig_paste">Message copié : colle-le dans la conversation</string>
     <string name="mu_none">Rien en lecture</string>
-    <string name="mu_none_note">Touche pour ouvrir Spotify</string>
+    <string name="mu_none_note">Ouvrir Spotify</string>
     <string name="mu_phone">Sur ce téléphone</string>
     <string name="mu_blue">Bluetooth</string>
     <string name="mu_wired">Écouteurs</string>

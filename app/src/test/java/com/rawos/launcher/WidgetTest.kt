@@ -123,6 +123,42 @@ class WidgetTest : OnPhone() {
         with(Spot(1, Kind.MESSAGES, 0, 0, 0), Spot(2, Kind.DATE, 0, 0, 3)); assertEquals(listOf(Kind.DATE), home.widgets.map { it.spot.kind })
     }
 
+    /** A song on Spotify, then a file in another app: only the sound of the phone tells them apart. */
+    @Test fun `what another app plays is not taken for the song of Spotify`() {
+        Ears.pretend(false)
+        val audio = activity.getSystemService(android.media.AudioManager::class.java)
+        fun sound(on: Boolean) = shadowOf(audio).setIsMusicActive(on)
+        var playing = true
+        Spotify.web = Web { url, _, form ->
+            if (form != null) Web.Reply(200, """{"access_token":"t","expires_in":3600,"scope":"user-read-playback-state"}""")
+            else if ("/me/player?" !in url) Web.Reply(404, "")
+            else Web.Reply(200, """{"is_playing":$playing,"progress_ms":186000,"device":{"name":"x"},"item":{"name":"Un","uri":"spotify:track:Un","duration_ms":188000,"track_number":2,"artists":[{"name":"Les Carrés"}],"album":{"name":"Dot Matrix","release_date":"2013-02-01","total_tracks":10}}}""")
+        }
+        activity.getSharedPreferences(Spotify.FILE, 0).edit().putString("client", "x").putString("refresh", "r").putString("scope", "user-read-playback-state").commit()
+        sound(true)
+        with(Spot(1, Kind.MUSIC, 0, 0, 0, 4, 2))
+        fun wait(what: String, ms: Int, ok: () -> Boolean) { var t = 0; while (!ok() && t < ms) { Thread.sleep(3); run(100); t += 100 }; assertTrue(what, ok()) }
+        wait("Spotify", 60_000) { Music.track?.title == "Un" && Music.playing }; run(3000); assertFalse(Music.other)
+        // Away in the files, where a sound is played, and back
+        control!!.pause(); run(2000); playing = false; control!!.resume()
+        wait("another app", 9000) { Music.other }
+        assertTrue(Music.playing); assertEquals("", Music.track!!.title); assertEquals(0L, Music.track!!.length)
+        run(200); shot("music_other"); val w = home.widgets.single(); assertEquals("Autre son, Une autre app", w.contentDescription)
+        // The buttons are for that one, and it stays so as long as Spotify is silent
+        Music.toggle(activity); assertFalse(Music.playing); sound(false); for (i in 1..200) { Thread.sleep(1); run(100); assertFalse(Music.playing); assertTrue(Music.other) }
+        Music.toggle(activity); assertTrue(Music.playing); sound(true); for (i in 1..100) { Thread.sleep(1); run(100); assertTrue(Music.playing); assertTrue(Music.other) }
+        // It stops by itself
+        sound(false); wait("silence", 3000) { !Music.playing }
+        // Spotify again, with its song, its time and its album
+        playing = true; sound(true); Music.soon(0); wait("Spotify again", 9000) { !Music.other && Music.track?.title == "Un" && Music.playing }
+        // Paused both, and the button wakes the other one up: seen within a few seconds
+        playing = false; sound(false); Music.soon(0); wait("paused", 9000) { !Music.playing }; run(9000)
+        assertEquals("Un", Music.track!!.title); Music.toggle(activity); sound(true)
+        wait("not Spotify", 12_000) { Music.other }
+        for ((c, r) in listOf(2 to 2, 4 to 1, 4 to 4)) { with(Spot(1, Kind.MUSIC, 0, 0, 0, c, r)); wait("again", 20_000) { Music.other }; run(200); shot("music_other_$c$r") }
+        Spotify(activity).forget()
+    }
+
     /** Spotify's site only learns of what the phone does a moment later. */
     @Test fun `play and pause never jump back`() {
         Ears.pretend(false)

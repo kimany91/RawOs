@@ -57,7 +57,7 @@ Appui long sur un vide > **Widgets**, ou réglages > **Accueil** > **Widgets**. 
 | Note | Texte libre et cases à cocher (`- ` ou `+ ` en début de ligne) |
 | Minuteur, Compte à rebours, Un proche, Commandes | Lancer un minuteur, attendre une date, appeler ou écrire, lampe et réglages rapides |
 
-Le widget Musique demande à Spotify ce qui joue, avec le même accès que la recherche. Un compte connecté avant la 0.0.2 doit l'être de nouveau : toucher le widget suffit. Il n'interroge Spotify que lorsque l'accueil est visible.
+Le widget Musique demande à Spotify ce qui joue, avec le même accès que la recherche. Un compte connecté avant la 0.0.2 doit l'être de nouveau : toucher le widget suffit. Il n'interroge Spotify que lorsque l'accueil est visible. Quand le téléphone joue un son et que Spotify dit être en pause, c'est une autre app : le widget l'annonce, sans titre ni avancement, qu'Android ne donne qu'avec l'accès aux notifications.
 
 **Pourquoi pas de widget Messages ?** Lire et répondre aux messages exige l'accès aux notifications, et Google Play Protect [bloque toute app installée depuis un fichier](https://developers.google.com/android/play-protect/warning-dev-guidance) qui le déclare. La version `full` le contient (`./gradlew :app:assembleFull`), mais ne s'installe que depuis un ordinateur, avec `adb install -r`.
 
@@ -143,6 +143,10 @@ Instagram ne donne à aucune app la liste des gens suivis : elle vient de l'expo
 
 La recherche se fait sur les noms d'utilisateur, seuls présents dans l'export, et la liste ne quitte pas le téléphone.
 Sans export, taper un nom d'utilisateur exact (ou `@nom`) propose d'ouvrir ce compte.
+
+### Fluidité
+
+Le tiroir d'apps est gardé prêt même caché (`SearchPanel`). Au retour d'une app, le doigt passe avant les widgets, les capteurs et les rappels (`rouse` dans `MainActivity`). Le flou du fond d'écran ne vient qu'une fois tout immobile. La liste des apps et leurs icônes sont gardées en cache (`Shelf`) pour les démarrages à froid.
 
 ### Spotify
 

@@ -51,7 +51,6 @@ import java.time.format.FormatStyle
 import java.time.format.DateTimeFormatter
 import android.Manifest
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 
 class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
@@ -221,6 +220,7 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         }
         apps.start()
         reach(intent)
+        clock.postDelayed({ Looper.myQueue().addIdleHandler { if (!isDestroyed && !down) search.warm(); false } }, 1500)
     }
 
     override fun onDestroy() {
@@ -239,16 +239,29 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
         boot.hide()
         // Back before the app had even covered the screen
         if (!wheel.isOpen) wheel.hide()
-        home.widgets.forEach { it.wake(); it.invalidate() }
-        clock.post(tick)
-        listen()
-        flames()
+        WidgetView.awake = !behind
+        home.widgets.forEach { it.invalidate() }
+        clock.removeCallbacks(rouse); clock.postDelayed(rouse, 350)
     }
+
+    /** All that the way back here asks for, once the finger that often comes with it has been served. */
+    private val rouse = object : Runnable {
+        override fun run() {
+            if (down || found > 0f && found < 1f || unfolded > 0f && unfolded < 1f) { clock.postDelayed(this, 120); return }
+            home.widgets.forEach { it.wake() }
+            clock.removeCallbacks(tick); clock.post(tick)
+            listen()
+            flames()
+        }
+    }
+    /** A finger is on the screen. */
+    private var down = false
 
     override fun onPause() {
         super.onPause()
         touched = false
-        clock.removeCallbacks(tick)
+        clock.removeCallbacks(tick); clock.removeCallbacks(rouse)
+        down = false
         sensors.unregisterListener(this)
         if (boot.isRunning) boot.hide()
     }
@@ -361,20 +374,36 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     /** Blurs what is behind search. Before Android 12 there is only the veil. */
     private fun blur(p: Float) {
+        // Nothing moves behind, and it all starts again with the next second
+        if (p > 0f) WidgetView.awake = false
         home.scaleX = 1 - 0.05f * p
         home.scaleY = home.scaleX
         if (Build.VERSION.SDK_INT < 31) return
-        val r = dp(26f) * p
-        home.setRenderEffect(if (r < 1f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        // The wallpaper is not ours: ask the system, in a few steps because each one costs a layout
+        haze(dp(26f), p)
+        // The wallpaper is not ours: ask the system. The window waits for its answer each time, so
+        // never while something moves: it gets blurred once the apps are there
         val whole = !prefs.wallpaper || windowManager.isCrossWindowBlurEnabled
         if (search.blurred != whole) search.blurred = whole
-        if (!prefs.wallpaper) return
-        val behind = if (whole) dp(60) * ceil(p * 5).toInt() / 5 else 0
+        if (p >= 1f && whole && prefs.wallpaper) { if (!misting && mist < STEPS) { misting = true; root.postOnAnimationDelayed(fog, 40) } }
+        else {
+            misting = false; root.removeCallbacks(fog)
+            if (p < 0.5f || !prefs.wallpaper) mist(0)
+        }
+    }
+
+    private var mist = 0
+    private var misting = false
+    private val fog = object : Runnable {
+        override fun run() { mist(mist + 1); if (mist < STEPS) root.postOnAnimationDelayed(this, 24) else misting = false }
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun mist(step: Int) {
+        if (mist == step) return
+        mist = step
         val a = window.attributes
-        if (a.blurBehindRadius == behind) return
-        a.blurBehindRadius = behind
-        a.flags = if (behind > 0) a.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND else a.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        a.blurBehindRadius = dp(60) * step / STEPS
+        a.flags = if (step > 0) a.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND else a.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
         window.attributes = a
     }
 
@@ -678,6 +707,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
             // On their way out they push the home screen aside: it must be in place for this finger
             if (!tasks.isOpen) tasks.close(animated = false)
         }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) down = true
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) down = false
         val done = super.dispatchTouchEvent(e)
         val cut = e.actionMasked == MotionEvent.ACTION_CANCEL
         if (lowY >= 0 && (cut || e.actionMasked == MotionEvent.ACTION_UP)) {
@@ -705,7 +736,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
 
     /** Plans the warnings again, and tells the home screen whether a flame waits. */
     private fun flames() {
-        TaskAlarm.check(this)
+        // The system can take its time to answer
+        applicationContext.let { c -> WidgetView.worker.execute { TaskAlarm.check(c) } }
         waits()
         if (Build.VERSION.SDK_INT >= 33 && tasks.torches.all.isNotEmpty() && !prefs.warned && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             prefs.warned = true
@@ -840,7 +872,17 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     /** Lighter than [blur]: there is no time for the wallpaper to follow. */
     private fun soften(p: Float) {
         if (Build.VERSION.SDK_INT < 31) return
-        val r = dp(14f) * p
+        haze(dp(14f), p)
+    }
+
+    private var hazy = 0f
+
+    /** In a few steps: between two of them the picture is kept, instead of being blurred again for each frame. */
+    @android.annotation.TargetApi(31)
+    private fun haze(most: Float, p: Float) {
+        val r = most * kotlin.math.ceil(p * 4 - 0.02f).coerceAtLeast(0f) / 4
+        if (r == hazy) return
+        hazy = r
         home.setRenderEffect(if (r < 1f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
     }
 
@@ -1091,6 +1133,8 @@ class MainActivity : Activity(), HomeView.Listener, SensorEventListener {
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
     private companion object {
+        /** Of the blur of the wallpaper. */
+        const val STEPS = 4
         /** Widgets that need to be told something. */
         /** Slots of the wheel that may choose for themselves, the easiest to reach first. */
         val LOW = listOf(4, 5, 3)
